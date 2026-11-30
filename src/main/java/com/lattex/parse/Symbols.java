@@ -222,15 +222,21 @@ final class Symbols {
 
     static Map<String, OpSpec> buildNamedOps() {
         Map<String, OpSpec> m = new java.util.HashMap<>();
-        // Non-limit "log-like" functions: scripts always sit beside.
+        // Non-limit "log-like" functions: scripts always sit beside. The last five are here
+        // because plain TeX defines them with \nolimits, exactly like \sin and \log
+        // (plain.tex: \def\dim{\mathop{\rm dim}\nolimits}, and the same for \arg \deg \hom
+        // \ker). They sat in the limit-taking list below until audit cb3b4518 F4 (table
+        // half); there, display-style \dim_K V stacked K under "dim" in the SVG and, once the
+        // MathML emitter honoured the flag, in MathML too.
         for (String f : List.of("sin", "cos", "tan", "cot", "sec", "csc",
                 "sinh", "cosh", "tanh", "coth", "arcsin", "arccos", "arctan",
-                "log", "ln", "lg", "exp")) {
+                "log", "ln", "lg", "exp",
+                "arg", "deg", "dim", "hom", "ker")) {
             m.put(f, new OpSpec(f, false));
         }
-        // Limit-taking operators: scripts become over/under limits in display.
-        for (String f : List.of("lim", "max", "min", "sup", "inf", "det", "gcd",
-                "deg", "dim", "ker", "hom", "arg")) {
+        // Limit-taking operators: scripts become over/under limits in display. plain TeX
+        // defines each without \nolimits (\det, \gcd and \Pr included).
+        for (String f : List.of("lim", "max", "min", "sup", "inf", "det", "gcd")) {
             m.put(f, new OpSpec(f, true));
         }
         m.put("Pr", new OpSpec("Pr", true));

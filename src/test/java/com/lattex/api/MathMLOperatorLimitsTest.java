@@ -6,9 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/// MathML for the scripts of a named operator (audit cb3b4518 F4, emitter half). A
-/// limit-taking name's scripts are limits: under/over, with the operator marked
-/// movablelimits="true". A name without limits keeps msub/msup.
+/// MathML for the scripts of a named operator (audit cb3b4518 F4: the emitter half, and the
+/// table half that takes limits away from \arg \deg \dim \hom \ker). A limit-taking name's
+/// scripts are limits: under/over, with the operator marked movablelimits="true". A name
+/// without limits keeps msub/msup.
 ///
 /// The serializer carries no math style, so these assert the one form it emits for every
 /// style. The movablelimits attribute is what makes a renderer stack the limits in display
@@ -92,5 +93,22 @@ class MathMLOperatorLimitsTest {
             assertFalse(mml.contains("<munder") || mml.contains("<mover"), mml);
             assertFalse(mml.contains("movablelimits"), mml);
         }
+    }
+
+    @Test
+    void theNamesPlainTexDefinesWithNolimitsKeepScriptsBeside() {
+        // RED on 2a07ef4d: \dim_K V emitted <munder><mo movablelimits="true">dim</mo>, a
+        // regression from 7e88a0f9's <msub>. plain TeX defines \arg \deg \dim \hom \ker with
+        // \nolimits (F4, table half).
+        for (String latex : List.of("\\arg_z w", "\\deg_x p", "\\dim_K V", "\\hom_R M",
+                "\\ker_\\phi", "\\dim^2 V")) {
+            String mml = LatteX.toMathML(latex);
+            assertTrue(mml.contains("<msub>") || mml.contains("<msup>"), latex + " -> " + mml);
+            assertFalse(mml.contains("<munder") || mml.contains("<mover"), latex + " -> " + mml);
+            assertFalse(mml.contains("movablelimits"), latex + " -> " + mml);
+        }
+        // Guard the other direction: a name plain TeX gives limits still takes them.
+        String det = LatteX.toMathML("\\det_A B");
+        assertTrue(det.contains("<munder><mo movablelimits=\"true\">det</mo>"), det);
     }
 }
