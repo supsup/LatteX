@@ -17,12 +17,17 @@ import org.junit.jupiter.api.Test;
 /// the inner parse continues the outer depth so `$`-nesting can't blow the stack.
 class TextNestedMathTest {
 
+    /// U+00A0, the MathML form of an edge space in a text run (plan cb3b4518 F8).
+    private static final String NBSP = Character.toString(0x00A0);
+
     private static void assertNoEmptyTextRuns(String latex) {
         String parsed = MathParserTest.pp(MathParser.parse(latex));
         assertFalse(parsed.matches(".*Txt\\[[^]]+]\\(\\).*"), parsed);
 
         String mathml = LatteX.toMathML(latex);
-        assertFalse(mathml.contains("<mtext></mtext>"), mathml);
+        // Plan cb3b4518 F8: a styled run opens <mtext mathvariant="...">, so "<mtext></mtext>"
+        // no longer sees an empty styled run; "></mtext>" does (escaped content never ends in >).
+        assertFalse(mathml.contains("></mtext>"), mathml);
     }
 
     @Test
@@ -174,7 +179,8 @@ class TextNestedMathTest {
         assertEquals("L(A(x,ORD) Txt[ROMAN]( ))",
             MathParserTest.pp(MathParser.parse(latex)));
         assertEquals(LatteX.toMathML("x\\text{ }"), LatteX.toMathML(latex));
-        assertTrue(LatteX.toMathML(latex).contains("<mtext> </mtext>"));
+        // Re-pinned for plan cb3b4518 F8: an edge space is U+00A0, which MathML does not trim.
+        assertTrue(LatteX.toMathML(latex).contains("<mtext>" + NBSP + "</mtext>"));
         assertNoEmptyTextRuns(latex);
     }
 
@@ -209,7 +215,15 @@ class TextNestedMathTest {
                 MathParserTest.pp(MathParser.parse(latex)), "parser: \\" + command);
             assertEquals(LatteX.toMathML("x\\" + command + "{ }"),
                 LatteX.toMathML(latex), "MathML: \\" + command);
-            assertTrue(LatteX.toMathML(latex).contains("<mtext> </mtext>"),
+            // Re-pinned for plan cb3b4518 F8: the edge space is U+00A0 and a non-roman font
+            // rides as mathvariant (typed here, not read from the emitter).
+            String open = switch (style) {
+                case ROMAN -> "<mtext>";
+                case BOLD -> "<mtext mathvariant=\"bold\">";
+                case ITALIC -> "<mtext mathvariant=\"italic\">";
+                case MONO -> "<mtext mathvariant=\"monospace\">";
+            };
+            assertTrue(LatteX.toMathML(latex).contains(open + NBSP + "</mtext>"),
                 "meaningful trailing space: \\" + command);
             assertNoEmptyTextRuns(latex);
         });

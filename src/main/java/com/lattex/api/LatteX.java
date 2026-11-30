@@ -1895,7 +1895,7 @@ public final class LatteX {
                     : "<mover accent=\"true\">" + toMathML(a.base()) + acc + "</mover>";
             }
             case OperatorName(var name, _) -> "<mo>" + xmlEscape(name) + "</mo>";
-            case TextRun(var text, _) -> "<mtext>" + xmlEscape(text) + "</mtext>";
+            case TextRun(var text, var style) -> textRunMathML(text, style);
             case Matrix m -> matrixMathML(m);
             case MathNode.BorderMatrix bm -> borderMatrixMathML(bm);
             case MathNode.Stack st -> stackMathML(st);
@@ -1933,6 +1933,40 @@ public final class LatteX {
 
     private static String mo(int codePoint) {
         return "<mo>" + xmlEscape(Character.toString(codePoint)) + "</mo>";
+    }
+
+    /** U+00A0 NO-BREAK SPACE: written where an edge space of a text run must survive. */
+    private static final String NO_BREAK_SPACE = Character.toString(0x00A0);
+
+    /**
+     * The {@code <mtext>} for a text run (audit cb3b4518 F8). MathML trims the whitespace at
+     * both edges of a token element, so an edge space the run keeps ({@code x\\text{ if }y})
+     * would vanish; each space of the leading and of the trailing run of spaces is written as
+     * U+00A0 NO-BREAK SPACE, which is not trimmed. Interior spaces are left alone. The edge
+     * test runs on the escaped text, so a character the legality pass strips cannot hide an
+     * edge space, and escaping never adds or removes a space. A non-roman {@link
+     * MathNode.TextStyle} rides as {@code mathvariant}; roman is the mtext default and adds
+     * nothing.
+     */
+    private static String textRunMathML(String text, MathNode.TextStyle style) {
+        String variant = switch (style) {
+            case ROMAN -> "";
+            case BOLD -> " mathvariant=\"bold\"";
+            case ITALIC -> " mathvariant=\"italic\"";
+            case MONO -> " mathvariant=\"monospace\"";
+        };
+        String escaped = xmlEscape(text);
+        int start = 0;
+        while (start < escaped.length() && escaped.charAt(start) == ' ') {
+            start++;
+        }
+        int end = escaped.length();
+        while (end > start && escaped.charAt(end - 1) == ' ') {
+            end--;
+        }
+        return "<mtext" + variant + ">" + NO_BREAK_SPACE.repeat(start)
+            + escaped.substring(start, end) + NO_BREAK_SPACE.repeat(escaped.length() - end)
+            + "</mtext>";
     }
 
     /** A stretchy fence {@code <mo>} for a delimiter code point. */
