@@ -1777,24 +1777,6 @@ public final class LatteX {
                 yield sb.append("</mrow>").toString();
             }
             case SupSub(var base, var sup, var sub) -> {
-                // A limit-taking operator name (\lim, \max, \operatorname*{argmax}) stacks its
-                // scripts as limits in display style and sets them beside otherwise: the SVG
-                // tests the same base with ctx.isDisplay() (LayoutEngine's SupSub arm). This
-                // serializer carries no math style (the <math> root has no display attribute
-                // and StyleSwitch is transparent), so it does not choose: it emits the under/over
-                // form and marks the operator movablelimits="true", which tells the renderer,
-                // which does know the style, to set the limits beside outside display style.
-                // A name without limits (\sin) keeps msub/msup below. Audit cb3b4518 F4.
-                if (base instanceof OperatorName on && on.takesLimits()) {
-                    String o = "<mo movablelimits=\"true\">" + xmlEscape(on.name()) + "</mo>";
-                    if (sub != null && sup != null) {
-                        yield "<munderover>" + o + toMathML(sub) + toMathML(sup) + "</munderover>";
-                    }
-                    if (sub != null) {
-                        yield "<munder>" + o + toMathML(sub) + "</munder>";
-                    }
-                    yield "<mover>" + o + toMathML(sup) + "</mover>";
-                }
                 String b = toMathML(base);
                 if (sub != null && sup != null) {
                     yield "<msubsup>" + b + toMathML(sub) + toMathML(sup) + "</msubsup>";
