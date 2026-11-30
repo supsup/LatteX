@@ -1894,7 +1894,7 @@ public final class LatteX {
                     ? "<munder accentunder=\"true\">" + toMathML(a.base()) + acc + "</munder>"
                     : "<mover accent=\"true\">" + toMathML(a.base()) + acc + "</mover>";
             }
-            case OperatorName(var name, _) -> "<mo>" + xmlEscape(name) + "</mo>";
+            case OperatorName on -> operatorNameMathML(on);
             case TextRun(var text, _) -> "<mtext>" + xmlEscape(text) + "</mtext>";
             case Matrix m -> matrixMathML(m);
             case MathNode.BorderMatrix bm -> borderMatrixMathML(bm);
@@ -1933,6 +1933,27 @@ public final class LatteX {
 
     private static String mo(int codePoint) {
         return "<mo>" + xmlEscape(Character.toString(codePoint)) + "</mo>";
+    }
+
+    /**
+     * The token for a named operator (audit cb3b4518 F9). A limit-taking name ({@code \\lim},
+     * {@code \\max}, {@code \\operatorname*{...}}) is an operator, {@code <mo>}. A name that takes
+     * no limits ({@code \\sin}, {@code \\log}, {@code \\operatorname{...}}) is a function
+     * identifier, {@code <mi>}. A multi-character {@code <mi>} is upright by default, but a
+     * single-character one is italic, so a one-letter name ({@code \\operatorname{d}}) says
+     * {@code mathvariant="normal"} to stay upright as the SVG draws it (the same form
+     * {@link #atomMathML} uses for an upright letter). MathML trims edge whitespace in a token,
+     * so the letter count ignores the spaces a spacing command can leave at a name's edge.
+     */
+    private static String operatorNameMathML(OperatorName on) {
+        String name = xmlEscape(on.name());
+        if (on.takesLimits()) {
+            return "<mo>" + name + "</mo>";
+        }
+        String visible = on.name().strip();
+        return visible.codePointCount(0, visible.length()) == 1
+            ? "<mi mathvariant=\"normal\">" + name + "</mi>"
+            : "<mi>" + name + "</mi>";
     }
 
     /** A stretchy fence {@code <mo>} for a delimiter code point. */
