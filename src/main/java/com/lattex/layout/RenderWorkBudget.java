@@ -145,7 +145,10 @@ public final class RenderWorkBudget {
                 yield tags + escaped;
             }
             case MathNode.MathList _ -> 13; // <mrow></mrow>
-            case MathNode.TextRun _ -> 15 + 6 * payload; // escaped <mtext>
+            // escaped <mtext>, plus the mathvariant attribute a non-roman run carries (audit
+            // cb3b4518 F8). An edge space is written as U+00A0, one unit for one, so the
+            // payload term is unchanged.
+            case MathNode.TextRun t -> 15 + mtextVariantLength(t.style()) + 6 * payload;
             case MathNode.OperatorName _ -> 9 + 6 * payload; // escaped <mo>
             case MathNode.Spacing _, MathNode.MiddleDelim _, MathNode.SizedDelim _ -> 96;
             // The serializer returns the child's String directly for these nodes:
@@ -153,7 +156,25 @@ public final class RenderWorkBudget {
             case MathNode.ClassOverride _, MathNode.StyledMath _, MathNode.StyleSwitch _ -> 0;
             // Fixed tags/attributes/helper wrappers for compound nodes; descendants
             // contribute separately. Text-bearing leaves never take this allowance.
+            // A SupSub over a limit-taking operator name (audit cb3b4518 F4) emits at most
+            // <munderover></munderover> (25) plus the operator's movablelimits="true"
+            // attribute (21): 46 characters, inside this allowance. The operator's own
+            // <mo></mo> and escaped name stay priced on the OperatorName leaf.
             default -> 256;
+        };
+    }
+
+    /**
+     * The exact length of the {@code mathvariant} attribute the MathML serializer writes on the
+     * {@code <mtext>} of a text run in this style; roman is the mtext default and writes none.
+     * The literals are the serializer's own attribute text, so the price is the markup.
+     */
+    private static int mtextVariantLength(MathNode.TextStyle style) {
+        return switch (style) {
+            case ROMAN -> 0;
+            case BOLD -> " mathvariant=\"bold\"".length();
+            case ITALIC -> " mathvariant=\"italic\"".length();
+            case MONO -> " mathvariant=\"monospace\"".length();
         };
     }
 

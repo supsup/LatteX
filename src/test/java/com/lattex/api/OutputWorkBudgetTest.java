@@ -416,4 +416,33 @@ class OutputWorkBudgetTest {
         assertEquals(mathml, LatteX.renderFragment(repeated, 12).mathml(),
             "phantom isolates MathML calibration from the independent SVG cap");
     }
+
+    @Test
+    void aStyledTextRunIsPricedWithItsMathvariantAttribute() {
+        // Plan cb3b4518 F8: a non-roman run's <mtext> carries mathvariant, 19 (bold), 21
+        // (italic) or 24 (monospace) characters beyond roman's 15. Sixty thousand empty runs:
+        // roman is 64 (document) + 13 (<mrow>) + 60,000 x 15 = 900,077 and admits; even bold
+        // is 60,000 x 34 = 2,040,000, over the 2,000,000 MathML markup allowance. RED before
+        // the pricing change, which charged every style 15.
+        for (MathNode.TextStyle style : MathNode.TextStyle.values()) {
+            MathNode runs = new MathNode.MathList(java.util.Collections.nCopies(60_000,
+                new MathNode.TextRun("", style)));
+            if (style == MathNode.TextStyle.ROMAN) {
+                RenderWorkBudget.checkMathML(runs);
+            } else {
+                String message = assertThrows(MathSyntaxException.class,
+                    () -> RenderWorkBudget.checkMathML(runs)).getMessage();
+                assertTrue(message.contains("MathML markup"), style + ": " + message);
+            }
+        }
+        // Exact at the boundary: the most monospace runs that fit is
+        // (2,000,000 - 64 - 13) / 39 = 51,280 (1,999,997 units); one more is refused.
+        MathNode fits = new MathNode.MathList(java.util.Collections.nCopies(51_280,
+            new MathNode.TextRun("", MathNode.TextStyle.MONO)));
+        RenderWorkBudget.checkMathML(fits);
+        MathNode over = new MathNode.MathList(java.util.Collections.nCopies(51_281,
+            new MathNode.TextRun("", MathNode.TextStyle.MONO)));
+        assertTrue(assertThrows(MathSyntaxException.class,
+            () -> RenderWorkBudget.checkMathML(over)).getMessage().contains("MathML markup"));
+    }
 }
