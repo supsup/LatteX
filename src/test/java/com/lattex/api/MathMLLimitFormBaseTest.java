@@ -199,9 +199,10 @@ class MathMLLimitFormBaseTest {
 
     @Test
     void aShieldedStackUnderAnAccentIsNotShieldedTwice() {
-        // GREEN on both sides of the predicate's Stack arm (R69 finding 2, line 2258): the inner
-        // underset shields its own limit form, so the outer overline's base is not embellished and
-        // gets no second wrapper. A Stack arm that recursed would write two.
+        // RED on 472a4ceb (no shield at all, so no <mi/>), GREEN after. Pins the predicate's Stack
+        // arm (R69 finding 2, line 2258): the inner underset shields its own limit form, so the outer
+        // overline's base is not embellished and gets no second wrapper. A Stack arm that recursed
+        // would write two.
         String latex = "\\overline{\\underset{X}{\\lim_n}}";
         String mml = LatteX.toMathML(latex);
         assertWellFormed(mml);
