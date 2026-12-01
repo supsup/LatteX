@@ -163,6 +163,52 @@ class MathMLLimitFormBaseTest {
         }
     }
 
+    @Test
+    void aLimitInsideEveryOtherOneChildWrapperIsShielded() {
+        // RED on 472a4ceb (R69 finding 1): the five wrapper arms aLimitInsideATransparentWrapperIsShielded
+        // leaves out. Each keeps the limit form an embellished operator (mpadded, mphantom, menclose:
+        // Core treats menclose as a grouping element), so each predicate arm must recurse; a mutant
+        // answering false for any of them brings F1 back and must go red here.
+        for (String latex : List.of("\\overline{\\mathrlap{\\lim_n}}", "\\overline{\\phantom{\\lim_n}}",
+                "\\overline{\\boxed{\\lim_n}}", "\\overline{\\cancel{\\lim_n}}",
+                "\\overline{\\not{\\lim_n}}")) {
+            String mml = LatteX.toMathML(latex);
+            assertWellFormed(mml);
+            assertTrue(mml.endsWith("<mi/></mrow>" + BAR + "</mover>" + E), latex + " -> " + mml);
+            assertEquals(1, count(mml, "<mi/>"), latex + " -> " + mml);
+            assertEquals(1, movableCount(mml), latex + " -> " + mml);
+        }
+    }
+
+    @Test
+    void noShieldWhereNoLimitFormCanMove() {
+        // GREEN on both (R69 finding 2): bases that are, or may be, embellished operators WITHOUT a
+        // movablelimits core, through every arm the predicate has. An over-wrapping mutant (an arm
+        // answering mayEmbellish, a dropped fence guard, sup classified by sub) writes an <mi/> here.
+        // The oracle cannot see these (an extra wrapper does not change its count), so the absence
+        // of the wrapper is asserted directly.
+        for (String latex : List.of("\\overline{\\lim^{\\to_1}}", "\\overline{\\left(\\lim_n\\right)}",
+                "\\overline{{}=}", "\\overline{\\frac{=}{2}}", "\\overline{\\textcolor{red}{=}}",
+                "\\overline{\\mathrlap{=}}", "\\overline{\\phantom{=}}", "\\overline{\\boxed{=}}",
+                "\\overline{\\cancel{=}}")) {
+            String mml = LatteX.toMathML(latex);
+            assertWellFormed(mml);
+            assertEquals(0, count(mml, "<mi/>"), latex + " -> " + mml);
+        }
+    }
+
+    @Test
+    void aShieldedStackUnderAnAccentIsNotShieldedTwice() {
+        // GREEN on both sides of the predicate's Stack arm (R69 finding 2, line 2258): the inner
+        // underset shields its own limit form, so the outer overline's base is not embellished and
+        // gets no second wrapper. A Stack arm that recursed would write two.
+        String latex = "\\overline{\\underset{X}{\\lim_n}}";
+        String mml = LatteX.toMathML(latex);
+        assertWellFormed(mml);
+        assertEquals(1, count(mml, "<mi/>"), latex + " -> " + mml);
+        assertEquals(1, movableCount(mml), latex + " -> " + mml);
+    }
+
     // ------------------------------------------------------------------
     // Controls: byte-identical to 472a4ceb, GREEN on both
     // ------------------------------------------------------------------
