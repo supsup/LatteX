@@ -186,11 +186,14 @@ class MathMLLimitFormBaseTest {
         // movablelimits core, through every arm the predicate has. An over-wrapping mutant (an arm
         // answering mayEmbellish, a dropped fence guard, sup classified by sub) writes an <mi/> here.
         // The oracle cannot see these (an extra wrapper does not change its count), so the absence
-        // of the wrapper is asserted directly.
+        // of the wrapper is asserted directly. The last three reach the ClassOverride, StyleSwitch
+        // and Negated arms (\\not\\sqsubset has no precomposed negation, so it stays a Negated node);
+        // without them those arms' over-wrapping mutants survived (mutation pass at 2a502634).
         for (String latex : List.of("\\overline{\\lim^{\\to_1}}", "\\overline{\\left(\\lim_n\\right)}",
                 "\\overline{{}=}", "\\overline{\\frac{=}{2}}", "\\overline{\\textcolor{red}{=}}",
                 "\\overline{\\mathrlap{=}}", "\\overline{\\phantom{=}}", "\\overline{\\boxed{=}}",
-                "\\overline{\\cancel{=}}")) {
+                "\\overline{\\cancel{=}}", "\\overline{\\mathrel{=}}", "\\overline{\\displaystyle=}",
+                "\\overline{\\not\\sqsubset}")) {
             String mml = LatteX.toMathML(latex);
             assertWellFormed(mml);
             assertEquals(0, count(mml, "<mi/>"), latex + " -> " + mml);
