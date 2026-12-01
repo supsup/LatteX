@@ -1,9 +1,14 @@
 package com.lattex.api;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.jupiter.api.Test;
 
 /// MathML for the scripts of a named operator (audit cb3b4518 F4: the emitter half, and the
@@ -11,12 +16,21 @@ import org.junit.jupiter.api.Test;
 /// scripts are limits: under/over, with the operator marked movablelimits="true". A name
 /// without limits keeps msub/msup.
 ///
-/// The serializer carries no math style, so these assert the one form it emits for every
-/// style. The movablelimits attribute is what makes a renderer stack the limits in display
-/// style and set them beside (as msub/msup) in inline and script style; a string test cannot
-/// observe that choice, only the marker. Nothing here pins the token of a name without limits
-/// (mo or mi): that is audit F9, held out of this slice.
+/// The serializer does not choose between stacked and beside, so these assert the one form it
+/// emits whatever the style; an explicit style is carried as an mstyle around the formula
+/// (MathMLStyleSwitchTest). The movablelimits attribute is what makes a renderer stack the
+/// limits in display style and set them beside (as msub/msup) in inline and script style; a
+/// string test cannot observe that choice, only the marker. Nothing here pins the token of a
+/// name without limits (mo or mi): that is audit F9, held out of this slice.
+///
+/// Slice A2 (needs-fix 1795) adds the operator-valued scripts: a lone operator script is
+/// guarded against stretching and against becoming an accent, any other operator script falls
+/// back to msub/msup/msubsup, and a one-code-point name is not stretchy. "RED on the hold"
+/// below means d781fff6, whose emitter this branch's base re-applied; it is traced, not run.
 class MathMLOperatorLimitsTest {
+
+    private static final String M = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\">";
+    private static final String E = "</math>";
 
     @Test
     void aLowerLimitIsAnUnderscript() {
@@ -110,5 +124,148 @@ class MathMLOperatorLimitsTest {
         // Guard the other direction: a name plain TeX gives limits still takes them.
         String det = LatteX.toMathML("\\det_A B");
         assertTrue(det.contains("<munder><mo movablelimits=\"true\">det</mo>"), det);
+    }
+
+    // ------------------------------------------------------------------
+    // Slice A2, needs-fix 1795 P2a: operator-valued limit scripts
+    // ------------------------------------------------------------------
+
+    @Test
+    void anArrowLowerLimitNeitherStretchesNorBecomesAnAccent() {
+        // RED on the hold: <munder><mo movablelimits="true">longname</mo><mo>U+2192</mo></munder>,
+        // where the arrow stretches to the width of "longname" (Core 3.4.2.2) and MathML 3
+        // defaults it to an accent (3.4.4.2).
+        assertMathML("<munder accentunder=\"false\"><mo movablelimits=\"true\">longname</mo>"
+            + "<mo stretchy=\"false\">\u2192</mo></munder>",
+            "\\operatorname*{longname}_\\rightarrow");
+    }
+
+    @Test
+    void anArrowUpperLimitNeitherStretchesNorBecomesAnAccent() {
+        // RED on the hold: <mover> with no accent and a bare <mo>.
+        assertMathML("<mover accent=\"false\"><mo movablelimits=\"true\">longname</mo>"
+            + "<mo stretchy=\"false\">\u2192</mo></mover>",
+            "\\operatorname*{longname}^\\rightarrow");
+    }
+
+    @Test
+    void arrowLimitsOnBothSidesAreEachGuarded() {
+        // RED on the hold. munderover writes accent before accentunder.
+        assertMathML("<munderover accent=\"false\" accentunder=\"false\">"
+            + "<mo movablelimits=\"true\">longname</mo><mo stretchy=\"false\">\u2190</mo>"
+            + "<mo stretchy=\"false\">\u2192</mo></munderover>",
+            "\\operatorname*{longname}_\\leftarrow^\\rightarrow");
+    }
+
+    @Test
+    void inAMixedPairOnlyTheOperatorScriptIsGuarded() {
+        // RED on the hold. The upper limit is an operator, the lower one a letter: accent and
+        // stretchy follow the upper script only.
+        assertMathML("<mrow><munderover accent=\"false\"><mo movablelimits=\"true\">lim</mo>"
+            + "<mi>n</mi><mo stretchy=\"false\">\u2192</mo></munderover><mi>x</mi></mrow>",
+            "\\lim_n^\\to x");
+    }
+
+    @Test
+    void theDirectLimitArrowIsGuarded() {
+        // RED on the hold. Direct-limit notation, the realistic case of an arrow limit.
+        assertMathML("<mrow><munder accentunder=\"false\"><mo movablelimits=\"true\">lim</mo>"
+            + "<mo stretchy=\"false\">\u27F6</mo></munder><msub><mi>A</mi><mi>i</mi></msub>"
+            + "</mrow>",
+            "\\lim_{\\longrightarrow} A_i");
+    }
+
+    @Test
+    void anExtensibleArrowLimitFallsBackToTheSubscriptForm() {
+        // RED on the hold: munder around the mover. The arrow must still stretch over its own
+        // label, so it is not guarded in place; the whole SupSub is the pre-F4 msub.
+        assertMathML("<mrow><msub><mo>lim</mo><mover><mo>&#x2192;</mo><mi>n</mi></mover></msub>"
+            + "<mi>x</mi></mrow>",
+            "\\lim_{\\xrightarrow{n}} x");
+    }
+
+    @Test
+    void aScriptedOperatorLimitFallsBackToTheSubscriptForm() {
+        // RED on the hold: an msub whose base is an mo is an embellished operator.
+        assertMathML("<mrow><msub><mo>lim</mo><msub><mo>\u2192</mo><mn>1</mn></msub></msub>"
+            + "<mi>x</mi></mrow>",
+            "\\lim_{\\to_1} x");
+    }
+
+    @Test
+    void anOperatorBesideASpaceFallsBackToTheSubscriptForm() {
+        // RED on the hold: an mrow of one mo and an mspace is an embellished operator.
+        // A thin space is 3 mu, written 0.167em.
+        assertMathML("<mrow><msub><mo>lim</mo><mrow><mo>\u2192</mo><mspace width=\"0.167em\"/>"
+            + "</mrow></msub><mi>x</mi></mrow>",
+            "\\lim_{\\to\\,} x");
+    }
+
+    @Test
+    void aOneCodePointNameIsNotStretchy() {
+        // RED on the hold: the base guard. An ASCII witness of the rule; the motivating case is
+        // a stretchy character as the whole name (next test).
+        assertMathML("<munder><mo movablelimits=\"true\" stretchy=\"false\">x</mo><mi>n</mi>"
+            + "</munder>",
+            "\\operatorname*{x}_n");
+    }
+
+    @Test
+    void anArrowAsTheWholeNameIsNotStretchy() {
+        // UNVERIFIED (R61 A10, optional): that a raw U+2192 inside the starred operatorname
+        // parses as a one-code-point name is traced from the lexer and readOperatorNameArg, not
+        // run. RED on the hold: the arrow base would stretch to the width of "abc".
+        assertMathML("<munder><mo movablelimits=\"true\" stretchy=\"false\">\u2192</mo>"
+            + "<mrow><mi>a</mi><mi>b</mi><mi>c</mi></mrow></munder>",
+            "\\operatorname*{\u2192}_{abc}");
+    }
+
+    @Test
+    void aSizedDelimiterLimitFallsBackWithOneStretchyAttribute() {
+        // RED on the hold: munder. A sized delimiter already writes stretchy="false"; inserting
+        // a second one would be malformed XML, so it takes the fallback and is not touched.
+        String mml = LatteX.toMathML("\\lim_{\\big\\downarrow} x");
+        assertTrue(mml.contains("<msub><mo>lim</mo><mo stretchy=\"false\">\u2193</mo></msub>"),
+            mml);
+        assertEquals(1, count(mml, "stretchy="), mml);
+        assertWellFormed(mml);
+    }
+
+    @Test
+    void anArrowInsideAnOrdinaryLimitRowIsNotGuarded() {
+        // GREEN on the hold as well (control): x, an arrow and 0 make an mrow that is not an
+        // embellished operator, so the guard does not leak into it.
+        String mml = assertMathML("<mrow><munder><mo movablelimits=\"true\">lim</mo>"
+            + "<mrow><mi>x</mi><mo>\u2192</mo><mn>0</mn></mrow></munder><mi>x</mi></mrow>",
+            "\\lim_{x\\to 0} x");
+        assertFalse(mml.contains("stretchy"), mml);
+        assertFalse(mml.contains("accent"), mml);
+    }
+
+    /// The whole document, so an extra or missing attribute reds, and a well-formedness parse,
+    /// so a duplicated attribute reds too. Returns the document.
+    private static String assertMathML(String expectedBody, String latex) {
+        String mml = LatteX.toMathML(latex);
+        assertEquals(M + expectedBody + E, mml, latex);
+        assertWellFormed(mml);
+        return mml;
+    }
+
+    /// Copied from MathMLTest, whose helper is private.
+    private static void assertWellFormed(String xml) {
+        assertDoesNotThrow(() -> {
+            DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
+            f.setNamespaceAware(true);
+            f.newDocumentBuilder().parse(
+                new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        }, "MathML must be well-formed XML: " + xml);
+    }
+
+    private static int count(String hay, String needle) {
+        int n = 0;
+        for (int i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + needle.length())) {
+            n++;
+        }
+        return n;
     }
 }

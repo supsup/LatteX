@@ -151,15 +151,29 @@ public final class RenderWorkBudget {
             case MathNode.TextRun t -> 15 + mtextVariantLength(t.style()) + 6 * payload;
             case MathNode.OperatorName _ -> 9 + 6 * payload; // escaped <mo>
             case MathNode.Spacing _, MathNode.MiddleDelim _, MathNode.SizedDelim _ -> 96;
-            // The serializer returns the child's String directly for these nodes:
+            // The serializer returns the child's String directly for a class override:
             // no wrapper markup is emitted. Traversal and child work still count.
-            case MathNode.ClassOverride _, MathNode.StyledMath _, MathNode.StyleSwitch _ -> 0;
+            case MathNode.ClassOverride _ -> 0;
+            // A style switch writes <mstyle displaystyle=".." scriptlevel="n"> and </mstyle>
+            // around its body (audit cb3b4518 F4, slice A2). An \lx wrapper writes the same
+            // mstyle when its math style is not display, and nothing when it is.
+            case MathNode.StyleSwitch s -> mstyleLength(s.level());
+            case MathNode.StyledMath s -> switch (s.style().mathStyle()) {
+                case DISPLAY -> 0;
+                case TEXT -> mstyleLength(MathNode.StyleLevel.TEXT);
+                case SCRIPT -> mstyleLength(MathNode.StyleLevel.SCRIPT);
+                case SCRIPT_SCRIPT -> mstyleLength(MathNode.StyleLevel.SCRIPT_SCRIPT);
+            };
             // Fixed tags/attributes/helper wrappers for compound nodes; descendants
             // contribute separately. Text-bearing leaves never take this allowance.
-            // A SupSub over a limit-taking operator name (audit cb3b4518 F4) emits at most
-            // <munderover></munderover> (25) plus the operator's movablelimits="true"
-            // attribute (21): 46 characters, inside this allowance. The operator's own
-            // <mo></mo> and escaped name stay priced on the OperatorName leaf.
+            // A SupSub over a limit-taking operator name (audit cb3b4518 F4, slice A2)
+            // writes at most <munderover accent="false" accentunder="false"></munderover>
+            // (60), the name's movablelimits="true" (21) and, for a one-code-point name,
+            // stretchy="false" (17), and stretchy="false" on each lone-operator script
+            // (2 x 17): 132 characters, all written by this arm at this node's depth,
+            // inside this allowance. The <mo></mo> and escaped text of the name and of
+            // each script stay priced on their leaves. The fallback form is
+            // msub/msup/msubsup.
             default -> 256;
         };
     }
@@ -175,6 +189,21 @@ public final class RenderWorkBudget {
             case BOLD -> " mathvariant=\"bold\"".length();
             case ITALIC -> " mathvariant=\"italic\"".length();
             case MONO -> " mathvariant=\"monospace\"".length();
+        };
+    }
+
+    /**
+     * The exact length of the {@code <mstyle>} start and end tags the MathML serializer writes
+     * around a style switch at this level (audit cb3b4518 F4, slice A2): 53 for display, 54 for
+     * the others. The literals are the serializer's own tags (LatteX.mstyle), so the price is
+     * the markup; a change to either must change both.
+     */
+    private static int mstyleLength(MathNode.StyleLevel level) {
+        return switch (level) {
+            case DISPLAY -> "<mstyle displaystyle=\"true\" scriptlevel=\"0\"></mstyle>".length();
+            case TEXT -> "<mstyle displaystyle=\"false\" scriptlevel=\"0\"></mstyle>".length();
+            case SCRIPT -> "<mstyle displaystyle=\"false\" scriptlevel=\"1\"></mstyle>".length();
+            case SCRIPT_SCRIPT -> "<mstyle displaystyle=\"false\" scriptlevel=\"2\"></mstyle>".length();
         };
     }
 

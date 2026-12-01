@@ -1780,20 +1780,24 @@ public final class LatteX {
                 // A limit-taking operator name (\lim, \max, \operatorname*{argmax}) stacks its
                 // scripts as limits in display style and sets them beside otherwise: the SVG
                 // tests the same base with ctx.isDisplay() (LayoutEngine's SupSub arm). This
-                // serializer carries no math style (the <math> root has no display attribute
-                // and StyleSwitch is transparent), so it does not choose: it emits the under/over
-                // form and marks the operator movablelimits="true", which tells the renderer,
-                // which does know the style, to set the limits beside outside display style.
+                // serializer does not choose between the two forms: it emits the under/over
+                // form and marks the operator movablelimits="true", which tells the renderer to
+                // set the limits beside outside display style. The renderer takes the style
+                // from the host (the <math> root has no display attribute) or from an explicit
+                // switch, which is written as an <mstyle> (the StyleSwitch arm below).
                 // A name without limits (\sin) keeps msub/msup below. Audit cb3b4518 F4.
+                //
+                // An under/over script that is an operator is not drawn as a subscript would
+                // be: a stretchy one stretches to the width of the name, and in MathML 3 one
+                // the dictionary marks as an accent defaults to an accent (full size, close).
+                // limitsMathML guards a lone <mo> script against both, and returns null for
+                // any other script that is or may be an embellished operator, so this falls
+                // through to the msub/msup/msubsup below, the pre-F4 form (needs-fix 1795).
                 if (base instanceof OperatorName on && on.takesLimits()) {
-                    String o = "<mo movablelimits=\"true\">" + xmlEscape(on.name()) + "</mo>";
-                    if (sub != null && sup != null) {
-                        yield "<munderover>" + o + toMathML(sub) + toMathML(sup) + "</munderover>";
+                    String limits = limitsMathML(on, sub, sup);
+                    if (limits != null) {
+                        yield limits;
                     }
-                    if (sub != null) {
-                        yield "<munder>" + o + toMathML(sub) + "</munder>";
-                    }
-                    yield "<mover>" + o + toMathML(sup) + "</mover>";
                 }
                 String b = toMathML(base);
                 if (sub != null && sup != null) {
@@ -1817,7 +1821,7 @@ public final class LatteX {
                     + toMathML(c.body()) + "</mstyle>";
             // The forced class steers TeX-style inter-atom spacing in the SVG layout
             // only; MathML spaces from its own operator dictionary and takes no such
-            // hint, so this wrapper is transparent here, like StyleSwitch.
+            // hint, so this wrapper is transparent here.
             case MathNode.ClassOverride co -> toMathML(co.body());
             case MathNode.Boxed bx ->
                 "<menclose notation=\"box\">" + toMathML(bx.body()) + "</menclose>";
@@ -1936,9 +1940,231 @@ public final class LatteX {
                 String under = cd.labelB() == null ? "<none/>" : toMathML(cd.labelB());
                 yield "<munderover>" + op + under + over + "</munderover>";
             }
-            case StyledMath sm -> toMathML(sm.body()); // the \lx wrapper is transparent to MathML
-            case MathNode.StyleSwitch sw -> toMathML(sw.body()); // \displaystyle etc.: presentation, not structure
+            // A top-level \lx wrapper. Its style.mathstyle seeds the SVG's layout style (render
+            // reads style.mathStyle()), so a style other than display is written as the same
+            // mstyle a switch writes. Display is also the value when the option is unset
+            // (LxOptionsParser's default), so it adds nothing and the MathML follows its host,
+            // as before. The wrapper's other options are still not carried into MathML.
+            case StyledMath sm -> switch (sm.style().mathStyle()) {
+                case DISPLAY -> toMathML(sm.body());
+                case TEXT -> mstyle(MathNode.StyleLevel.TEXT, toMathML(sm.body()));
+                case SCRIPT -> mstyle(MathNode.StyleLevel.SCRIPT, toMathML(sm.body()));
+                case SCRIPT_SCRIPT -> mstyle(MathNode.StyleLevel.SCRIPT_SCRIPT, toMathML(sm.body()));
+            };
+            // \displaystyle and its kin, \genfrac's style 2 or 3, and the style argument of a
+            // \mathclap-family overlap: the SVG lays the body out at this style (LayoutEngine's
+            // StyleSwitch arm), so the MathML carries it (needs-fix 1795, slice A2).
+            case MathNode.StyleSwitch sw -> mstyle(sw.level(), toMathML(sw.body()));
         };
+    }
+
+    /**
+     * Wraps {@code content} in the {@code <mstyle>} that carries a TeX math style into MathML
+     * (audit cb3b4518 F4, slice A2; needs-fix 1795). The pairs are the table in the MathML
+     * Core 2.1.6 note: display, text, script and scriptscript style are displaystyle and
+     * scriptlevel true and 0, false and 0, false and 1, false and 2. The scriptlevel is
+     * absolute (unsigned), as the SVG's is: LayoutContext.atStyle sets the style outright.
+     * Both attributes are written at every level: displaystyle="false" makes script style
+     * compact in a display host, and scriptlevel="0" keeps a text-style switch inside a
+     * script full size. RenderWorkBudget prices these exact literals (mstyleLength), so a
+     * change here must change the price too.
+     */
+    private static String mstyle(MathNode.StyleLevel level, String content) {
+        String open = switch (level) {
+            case DISPLAY -> "<mstyle displaystyle=\"true\" scriptlevel=\"0\">";
+            case TEXT -> "<mstyle displaystyle=\"false\" scriptlevel=\"0\">";
+            case SCRIPT -> "<mstyle displaystyle=\"false\" scriptlevel=\"1\">";
+            case SCRIPT_SCRIPT -> "<mstyle displaystyle=\"false\" scriptlevel=\"2\">";
+        };
+        return open + content + "</mstyle>";
+    }
+
+    // The three classes of a limit script (audit cb3b4518 F4, slice A2; needs-fix 1795).
+    // PLAIN: certainly not an embellished operator; written as it is anywhere else.
+    // LONE_MO: one <mo> token (an atom written as mo, or an operator name); guarded in place.
+    // OPERATOR: any other element that is, or may be, an embellished operator (a scripted,
+    // wrapped or fenced operator, an extensible arrow, a sized or middle delimiter); the whole
+    // SupSub falls back to msub/msup/msubsup. Plain ints rather than a nested enum: an enum
+    // nested in LatteX would bring its compiler-declared public static values() and
+    // valueOf(String), which RenderSeamWiringCensusTest's nested-type check fails on.
+    private static final int LIMIT_PLAIN = 0;
+    private static final int LIMIT_LONE_MO = 1;
+    private static final int LIMIT_OPERATOR = 2;
+
+    /**
+     * The under/over form of a limit-taking operator name with scripts, or {@code null} when a
+     * script is, or may be, an embellished operator, and the caller writes msub/msup/msubsup
+     * instead (audit cb3b4518 F4, slice A2; needs-fix 1795).
+     *
+     * <p>Both MathML specs stretch an operator that is a direct child of munder, mover or
+     * munderover to the width of the other children (Core 3.4.2.2; MathML 3 3.2.5.8.3), and
+     * MathML 3 takes the accent property of an operator script as the default of accent or
+     * accentunder (3.4.4.2, 3.4.5.2), which draws it full size and close to the base. msub
+     * does neither. So a lone {@code <mo>} script gets {@code stretchy="false"}, and the
+     * wrapper gets {@code accentunder="false"} (lower) or {@code accent="false"} (upper) for
+     * that script only; neither attribute alone stops both. Any other operator script takes
+     * the pre-F4 msub/msup/msubsup form: guarding its core operator in place would mean
+     * editing other arms' output, and is wrong for an extensible arrow, which must still
+     * stretch over its own label.
+     *
+     * <p>The base is guarded too. A name of one code point ({@code \operatorname*{x}}) may be
+     * a stretchy character, and Core gives an inline stretch axis only to an operator whose
+     * text is a single character (3.2.4.1), so that {@code <mo>} gets {@code stretchy="false"}.
+     * Longer names (lim, argmax) are written as before.
+     */
+    private static String limitsMathML(OperatorName on, MathNode sub, MathNode sup) {
+        int lower = sub == null ? LIMIT_PLAIN : limitScript(sub);
+        int upper = sup == null ? LIMIT_PLAIN : limitScript(sup);
+        if (lower == LIMIT_OPERATOR || upper == LIMIT_OPERATOR) {
+            return null;
+        }
+        String name = on.name();
+        String o = "<mo movablelimits=\"true\""
+            + (name.codePointCount(0, name.length()) == 1 ? " stretchy=\"false\"" : "")
+            + ">" + xmlEscape(name) + "</mo>";
+        // On munderover, accent comes before accentunder, the order both specs list them in.
+        String accent = upper == LIMIT_LONE_MO ? " accent=\"false\"" : "";
+        String accentUnder = lower == LIMIT_LONE_MO ? " accentunder=\"false\"" : "";
+        if (sub != null && sup != null) {
+            return "<munderover" + accent + accentUnder + ">" + o
+                + limitScriptMathML(sub, lower) + limitScriptMathML(sup, upper) + "</munderover>";
+        }
+        if (sub != null) {
+            return "<munder" + accentUnder + ">" + o + limitScriptMathML(sub, lower) + "</munder>";
+        }
+        return "<mover" + accent + ">" + o + limitScriptMathML(sup, upper) + "</mover>";
+    }
+
+    /** The class of one limit script: LIMIT_PLAIN, LIMIT_LONE_MO or LIMIT_OPERATOR. */
+    private static int limitScript(MathNode script) {
+        // Single source: an atom is a lone mo exactly when atomMathML writes one.
+        if (script instanceof Atom atom) {
+            return atomMathML(atom).startsWith("<mo") ? LIMIT_LONE_MO : LIMIT_PLAIN;
+        }
+        if (script instanceof OperatorName) {
+            return LIMIT_LONE_MO;
+        }
+        return mayEmbellish(script) ? LIMIT_OPERATOR : LIMIT_PLAIN;
+    }
+
+    /**
+     * A limit script's markup; a lone {@code <mo>} gets {@code stretchy="false"} in its start
+     * tag. That token is {@code <mo>..</mo>} or {@code <mo fence="true">..</mo>} (atomMathML),
+     * or {@code <mo>name</mo>} (an operator name): none carries stretchy already, and no
+     * attribute value holds a '&gt;', so the first '&gt;' ends the start tag (one in the text is
+     * escaped).
+     */
+    private static String limitScriptMathML(MathNode script, int kind) {
+        String m = toMathML(script);
+        if (kind != LIMIT_LONE_MO) {
+            return m;
+        }
+        int gt = m.indexOf('>');
+        return m.substring(0, gt) + " stretchy=\"false\"" + m.substring(gt);
+    }
+
+    /**
+     * Whether a node's MathML may be an embellished operator (MathML Core 3.2.4.1, MathML 3
+     * 3.2.5.7.3): an {@code <mo>}; a scripted element or mfrac whose first child is one; or a
+     * grouping element (mrow, mstyle, mphantom, and menclose, an unknown element that Core
+     * treats as grouping) or mpadded holding one and otherwise only space-like children. An
+     * over-approximation: {@code true} may be wrong, {@code false} never is, and a wrong
+     * {@code true} only costs the msub fallback. Every node kind is spelled out with no
+     * default, so a new kind must choose (the intent of RenderWorkBudget's exhaustive visit).
+     */
+    private static boolean mayEmbellish(MathNode node) {
+        return switch (node) {
+            case Atom atom -> atomMathML(atom).startsWith("<mo");
+            case OperatorName _, MathNode.MiddleDelim _, BigOperator _, MathNode.XArrow _ -> true;
+            case MathNode.SizedDelim sd -> sd.delimCp() != Fenced.NULL_DELIMITER;
+            case MathNode.CdArrow cd -> cd.kind() != MathNode.CdArrowKind.EMPTY;
+            case TextRun _, Spacing _, Radical _, Matrix _, MathNode.BorderMatrix _,
+                 MathNode.Tagged _ -> false;
+            // A scripted element, mfrac, or an accent or stack (munder/mover): by its first child.
+            case SupSub s -> mayEmbellish(s.base());
+            case Fraction f -> mayEmbellish(f.numerator());
+            case Accent a -> mayEmbellish(a.base());
+            case MathNode.Stack st -> mayEmbellish(st.base());
+            // A one-child wrapper (mstyle, mpadded, mphantom, menclose) or no element: its body.
+            case MathNode.Colored c -> mayEmbellish(c.body());
+            case MathNode.ClassOverride co -> mayEmbellish(co.body());
+            case StyledMath sm -> mayEmbellish(sm.body());
+            case MathNode.StyleSwitch sw -> mayEmbellish(sw.body());
+            case MathNode.Lap l -> mayEmbellish(l.body());
+            case Phantom p -> mayEmbellish(p.content());
+            case MathNode.Boxed bx -> mayEmbellish(bx.body());
+            case MathNode.Cancel c -> mayEmbellish(c.body());
+            case MathNode.Negated n -> mayEmbellish(n.body());
+            // An mrow with its fences. With none it is the body's; one fence is an operator,
+            // embellished only beside a space-like body; with two it never is.
+            case Fenced f -> {
+                int fences = (f.hasLeft() ? 1 : 0) + (f.hasRight() ? 1 : 0);
+                if (fences == 0) {
+                    yield mayEmbellish(f.body());
+                }
+                yield fences == 1 && !surelyNotSpaceLike(f.body());
+            }
+            case MathList list -> mayEmbellishRow(list.items());
+        };
+    }
+
+    /**
+     * An mrow is an embellished operator when it holds one and otherwise only space-like
+     * children. An embellished operator is never space-like, so two children that are surely
+     * not space-like rule it out; otherwise it may be one when any child may be.
+     */
+    private static boolean mayEmbellishRow(List<MathNode> items) {
+        int solid = 0;
+        for (MathNode item : items) {
+            if (surelyNotSpaceLike(item) && ++solid > 1) {
+                return false;
+            }
+        }
+        for (MathNode item : items) {
+            if (mayEmbellish(item)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a node's MathML is certainly not space-like (MathML Core 3.2.5.1, MathML 3
+     * 3.2.7.4: an mtext or mspace, or a grouping element or mpadded all of whose children are
+     * space-like). An under-approximation: {@code true} is never wrong. Every node kind is
+     * spelled out with no default.
+     */
+    private static boolean surelyNotSpaceLike(MathNode node) {
+        return switch (node) {
+            case TextRun _, Spacing _ -> false;
+            case MathNode.SizedDelim sd -> sd.delimCp() != Fenced.NULL_DELIMITER;
+            case MathNode.CdArrow cd -> cd.kind() != MathNode.CdArrowKind.EMPTY;
+            case MathList list -> anySurelyNotSpaceLike(list.items());
+            case Fenced f -> f.hasLeft() || f.hasRight() || surelyNotSpaceLike(f.body());
+            case MathNode.Colored c -> surelyNotSpaceLike(c.body());
+            case Phantom p -> surelyNotSpaceLike(p.content());
+            case MathNode.Lap l -> surelyNotSpaceLike(l.body());
+            case MathNode.ClassOverride co -> surelyNotSpaceLike(co.body());
+            case StyledMath sm -> surelyNotSpaceLike(sm.body());
+            case MathNode.StyleSwitch sw -> surelyNotSpaceLike(sw.body());
+            case MathNode.Boxed bx -> surelyNotSpaceLike(bx.body());
+            case MathNode.Negated n -> n.body() instanceof Atom || surelyNotSpaceLike(n.body());
+            case MathNode.Cancel c -> c.kind() == MathNode.CancelKind.CANCELTO
+                || surelyNotSpaceLike(c.body());
+            case Atom _, OperatorName _, MathNode.MiddleDelim _, BigOperator _, MathNode.XArrow _,
+                 SupSub _, Fraction _, Radical _, Accent _, MathNode.Stack _, Matrix _,
+                 MathNode.BorderMatrix _, MathNode.Tagged _ -> true;
+        };
+    }
+
+    /** Whether any of a row's children is surely not space-like. */
+    private static boolean anySurelyNotSpaceLike(List<MathNode> items) {
+        for (MathNode item : items) {
+            if (surelyNotSpaceLike(item)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** An {@code <mo>} for a code point (operator/relation/punctuation). */

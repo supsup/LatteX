@@ -6,9 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.lattex.layout.RenderWorkBudget;
+import com.lattex.parse.EffectSpec;
 import com.lattex.parse.MathNode;
 import com.lattex.parse.MathParser;
 import com.lattex.parse.MathSyntaxException;
+import com.lattex.parse.Semantics;
 import java.io.File;
 import java.net.JarURLConnection;
 import java.net.URL;
@@ -444,5 +446,58 @@ class OutputWorkBudgetTest {
             new MathNode.TextRun("", MathNode.TextStyle.MONO)));
         assertTrue(assertThrows(MathSyntaxException.class,
             () -> RenderWorkBudget.checkMathML(over)).getMessage().contains("MathML markup"));
+    }
+
+    @Test
+    void aStyleSwitchIsPricedAtItsMstyleMarkup() {
+        // Slice A2 (audit cb3b4518 F4, needs-fix 1795 P2b): a switch now writes
+        // <mstyle displaystyle=".." scriptlevel="n"></mstyle>, 53 characters for display and 54
+        // for the others, where it wrote nothing and was priced 0. Each item below is a switch
+        // around <mi>x</mi> (10), so n items cost 64 (document) + 13 (<mrow>) + n x 63 or 64.
+        // Text, script and scriptscript: 31,248 items is 1,999,949 and admits; 31,249 is
+        // 2,000,013 and is refused. Display: 31,744 is 1,999,949; 31,745 is 2,000,012. RED on
+        // the hold, which priced 31,249 switches at 312,567 and admitted them. Copying stays
+        // near 6.3M of 16M and visits near 63k of 100k, so only the markup limit is reached.
+        for (MathNode.StyleLevel level : MathNode.StyleLevel.values()) {
+            int perItem = level == MathNode.StyleLevel.DISPLAY ? 63 : 64;
+            int fits = level == MathNode.StyleLevel.DISPLAY ? 31_744 : 31_248;
+            // The constants above are this test's own arithmetic; hold them to the boundary.
+            assertTrue(77L + (long) perItem * fits <= 2_000_000L
+                && 77L + (long) perItem * (fits + 1) > 2_000_000L, level.toString());
+            RenderWorkBudget.checkMathML(styleSwitches(level, fits));
+            MathNode over = styleSwitches(level, fits + 1);
+            String message = assertThrows(MathSyntaxException.class,
+                () -> RenderWorkBudget.checkMathML(over)).getMessage();
+            assertTrue(message.contains("MathML markup"), level + ": " + message);
+        }
+    }
+
+    @Test
+    void anLxMathStyleIsPricedOnlyWhenItWritesAnMstyle() {
+        // Slice A2 (R61 2.6 and its budget item 3): an lx wrapper whose math style is not
+        // display writes the same 54-character mstyle as a text-style switch; a display one
+        // (also the default) writes nothing and stays priced 0. The parser makes lx top-level
+        // only, but the budget prices any tree it is given, so n wrappers around <mi>x</mi>
+        // cost 77 + 64n, or 77 + 10n for display: 31,249 of them is 2,000,013 (refused) or
+        // 312,567 (admitted). RED on the hold for the three non-display styles.
+        for (MathStyle style : MathStyle.values()) {
+            MathNode one = new MathNode.StyledMath(MathNode.Atom.ord('x'),
+                RenderOptions.defaults().withMathStyle(style), EffectSpec.none(), Semantics.none());
+            RenderWorkBudget.checkMathML(new MathNode.MathList(
+                java.util.Collections.nCopies(31_248, one)));
+            MathNode over = new MathNode.MathList(java.util.Collections.nCopies(31_249, one));
+            if (style == MathStyle.DISPLAY) {
+                RenderWorkBudget.checkMathML(over);
+            } else {
+                String message = assertThrows(MathSyntaxException.class,
+                    () -> RenderWorkBudget.checkMathML(over)).getMessage();
+                assertTrue(message.contains("MathML markup"), style + ": " + message);
+            }
+        }
+    }
+
+    private static MathNode styleSwitches(MathNode.StyleLevel level, int n) {
+        return new MathNode.MathList(java.util.Collections.nCopies(n,
+            new MathNode.StyleSwitch(level, MathNode.Atom.ord('x'))));
     }
 }
