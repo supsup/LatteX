@@ -37,3 +37,52 @@ below are kept verbatim as their branches wrote them.
   slice, which must also carry `\displaystyle`/`\textstyle` into MathML.
 - The MathML output work budget prices the new `mathvariant` attribute exactly, so a
   styled text run is no longer under-counted. Rendering is unchanged.
+
+
+### confluence/lattex-mathml-a2
+
+- MathML for a named operator that takes limits, with scripts (`\lim`, `\max`, `\min`,
+  `\sup`, `\inf`, `\det`, `\gcd`, `\Pr`, `\liminf`, `\limsup`, `\injlim`, `\projlim` and
+  `\operatorname*{...}`), is now `<munder>`, `<mover>` or `<munderover>` with the
+  operator written `<mo movablelimits="true">`, instead of `<msub>`, `<msup>` or
+  `<msubsup>` (audit cb3b4518 F4, MathML half). A MathML renderer then stacks the limits
+  in display style and sets them beside in inline and script style. As with `\sum`, the
+  `<math>` root carries no `display="block"`, so a host that wants display-style stacking
+  sets it. Two guards keep the new form from changing how an operator is drawn. First, a
+  limit that is a single operator (`\lim_{\longrightarrow}`, `\lim'`) is written
+  `<mo stretchy="false">`, and its `<munder>`, `<mover>` or `<munderover>` gets
+  `accentunder="false"` or `accent="false"` for that limit, so it neither stretches to the
+  width of the name nor is drawn as a full-size accent; a limit that is any other operator
+  construction (`\lim_{\xrightarrow{n}}`, `\lim_{\to_1}`, `\lim_{\big\downarrow}`) keeps
+  the `<msub>`, `<msup>` or `<msubsup>` form it had before. Second, a name of a single
+  character (`\operatorname*{x}`) is written with `stretchy="false"`, so it does not
+  stretch over its limits. Ordinary limits (`\lim_{x\to 0}`, `\max_i`) get no new
+  attribute. A limit form that is itself the base of an accent or a stack
+  (`\overline{\lim_n}`, `\hat{\sup_k}`, `\underset{X}{\lim_n}`, `\underbrace{\lim_n}_{X}`)
+  is written inside `<mrow>...<mi/></mrow>`, so that outside display style a renderer
+  keeps the mark over or under it instead of moving it to a script position; the accepted
+  cost is that the operator's own spacing now sits under the mark, so in display style a
+  bar overhangs the stacked limit by that spacing on each side where it used to fit. A
+  large operator as such a base (`\overline{\sum_n}`) is not covered yet: its mark still
+  moves outside display style (plan 199402bc). Also not yet covered:
+  `\varliminf`, `\varlimsup`, `\varinjlim`, `\varprojlim` and
+  `\mathop{...}` with scripts still emit `<msub>`/`<msup>`. Names that take no limits
+  (`\sin`, `\log`, `\operatorname{...}`) keep `<msub>`/`<msup>` and their `<mo>` token.
+- An explicit math style now reaches MathML (audit cb3b4518 F4; needs-fix 1795).
+  `\displaystyle`, `\textstyle`, `\scriptstyle` and `\scriptscriptstyle` are written as
+  `<mstyle displaystyle=".." scriptlevel="n">` around what they restyle (true and 0, false
+  and 0, false and 1, false and 2: the MathML Core pairs), and so are `\genfrac` with style
+  2 or 3 and the style argument of `\mathllap`, `\mathrlap` and `\mathclap`; before, MathML
+  dropped them. So `\textstyle\lim_n x` sets n beside "lim" in a display host, as the SVG
+  does, and a formula wrapped in `{\displaystyle ...}`, the form Wikipedia and MathJax
+  export, now asks for display style even in an inline host, as the SVG already draws it.
+  `\lx[style.mathstyle=text]`, `script` and `scriptscript` write the same `<mstyle>` around
+  the formula; `display`, which is also the default, adds nothing. Not yet carried into
+  MathML: the fixed fraction styles (`\dfrac`, `\tfrac`, `\cfrac`, `\dbinom`, `\tbinom`,
+  `\genfrac` style 0 or 1), the script style of `smallmatrix` and `\substack`, and the
+  display style of `align`-family cells.
+- The MathML output work budget prices the new markup exactly: a style switch is charged
+  its `<mstyle>` tags (53 characters for `\displaystyle`, 54 for the others) instead of
+  nothing, and an `\lx` wrapper with a non-display math style is charged the same 54. The
+  limit forms fit inside the allowance a scripted node already had. SVG output and the SVG
+  budget are unchanged.
