@@ -226,8 +226,8 @@ final class Symbols {
         // because plain TeX defines them with \nolimits, exactly like \sin and \log
         // (plain.tex: \def\dim{\mathop{\rm dim}\nolimits}, and the same for \arg \deg \hom
         // \ker). They sat in the limit-taking list below until audit cb3b4518 F4 (table
-        // half); there, display-style \dim_K V stacked K under "dim" in the SVG, and any
-        // MathML emitter that honours this flag would stack it too.
+        // half); there, display-style \dim_K V stacked K under "dim" in the SVG and, once the
+        // MathML emitter honoured the flag, in MathML too.
         for (String f : List.of("sin", "cos", "tan", "cot", "sec", "csc",
                 "sinh", "cosh", "tanh", "coth", "arcsin", "arccos", "arctan",
                 "log", "ln", "lg", "exp",
