@@ -149,6 +149,16 @@ class MathMLOperatorLimitsTest {
     }
 
     @Test
+    void aPrimeIsALoneOperatorLimit() {
+        // RED on the hold. A math-mode ' is TeX's ^{\prime}: an ORD atom U+2032, which
+        // atomMathML writes as <mo>, so it is guarded like an arrow. The release note's
+        // \lim' example rests on this test.
+        assertMathML("<mover accent=\"false\"><mo movablelimits=\"true\">lim</mo>"
+            + "<mo stretchy=\"false\">\u2032</mo></mover>",
+            "\\lim'");
+    }
+
+    @Test
     void arrowLimitsOnBothSidesAreEachGuarded() {
         // RED on the hold. munderover writes accent before accentunder.
         assertMathML("<munderover accent=\"false\" accentunder=\"false\">"
