@@ -2027,8 +2027,13 @@ public final class LatteX {
             return null;
         }
         String name = on.name();
+        // Count the name the output CARRIES: xmlEscape runs OutputLegality first, which strips
+        // XML-illegal characters (C0 controls, U+FFFE, U+FFFF), so a raw arrow plus a stripped
+        // character is one stretchy character in the output (Lattice, lattex 1825). sanitize is
+        // idempotent and refuses an unpaired surrogate exactly as xmlEscape would.
+        String emitted = com.lattex.parse.OutputLegality.sanitize(name);
         String o = "<mo movablelimits=\"true\""
-            + (name.codePointCount(0, name.length()) == 1 ? " stretchy=\"false\"" : "")
+            + (emitted.codePointCount(0, emitted.length()) == 1 ? " stretchy=\"false\"" : "")
             + ">" + xmlEscape(name) + "</mo>";
         // On munderover, accent comes before accentunder, the order both specs list them in.
         String accent = upper == LIMIT_LONE_MO ? " accent=\"false\"" : "";

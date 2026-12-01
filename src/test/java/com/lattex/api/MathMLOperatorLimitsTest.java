@@ -231,6 +231,28 @@ class MathMLOperatorLimitsTest {
     }
 
     @Test
+    void aNameThatSanitationLeavesAsOneArrowIsNotStretchy() {
+        // RED on 1ace25b3 (Lattice, lattex 1825): the guard counted the RAW name, two code points
+        // here, while the output strips the NUL or U+FFFE and carries one arrow, which could
+        // stretch to the width of "abc". The guard now counts the sanitized name.
+        for (char stripped : new char[] {(char) 0, (char) 0xFFFE}) {
+            String latex = "\\displaystyle\\operatorname*{\u2192" + stripped + "}_{abc}";
+            String mml = LatteX.toMathML(latex);
+            assertTrue(mml.contains("<munder><mo movablelimits=\"true\" stretchy=\"false\">\u2192</mo>"
+                + "<mrow><mi>a</mi><mi>b</mi><mi>c</mi></mrow></munder>"),
+                "stripped U+" + Integer.toHexString(stripped) + " -> " + mml);
+        }
+    }
+
+    @Test
+    void aNameThatStaysLongerThanOneCharacterAfterSanitationMayStretchAsBefore() {
+        // CONTROL: a stripped character beside TWO letters leaves a two-letter name, which no
+        // stretch rule applies to, so no stretchy attribute is written (byte-identical to before).
+        String mml = LatteX.toMathML("\\operatorname*{ab" + (char) 0 + "}_n");
+        assertTrue(mml.contains("<munder><mo movablelimits=\"true\">ab</mo><mi>n</mi></munder>"), mml);
+    }
+
+    @Test
     void aSizedDelimiterLimitFallsBackWithOneStretchyAttribute() {
         // RED on the hold: munder. A sized delimiter already writes stretchy="false"; inserting
         // a second one would be malformed XML, so it takes the fallback and is not touched.
