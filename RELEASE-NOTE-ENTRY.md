@@ -62,9 +62,9 @@ below are kept verbatim as their branches wrote them.
   is written inside `<mrow>...<mi/></mrow>`, so that outside display style a renderer
   keeps the mark over or under it instead of moving it to a script position; the accepted
   cost is that the operator's own spacing now sits under the mark, so in display style a
-  bar overhangs the stacked limit slightly where it used to fit, and not yet covered is a
-  large operator as such a base (`\overline{\sum_n}`), whose mark still moves outside
-  display style (plan 199402bc). Not yet covered:
+  bar overhangs the stacked limit by that spacing on each side where it used to fit. A
+  large operator as such a base (`\overline{\sum_n}`) is not covered yet: its mark still
+  moves outside display style (plan 199402bc). Also not yet covered:
   `\varliminf`, `\varlimsup`, `\varinjlim`, `\varprojlim` and
   `\mathop{...}` with scripts still emit `<msub>`/`<msup>`. Names that take no limits
   (`\sin`, `\log`, `\operatorname{...}`) keep `<msub>`/`<msup>` and their `<mo>` token.
