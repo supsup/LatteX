@@ -174,6 +174,11 @@ public final class RenderWorkBudget {
             // inside this allowance. The <mo></mo> and escaped text of the name and of
             // each script stay priced on their leaves. The fallback form is
             // msub/msup/msubsup.
+            // The Accent and Stack arms write a base that may be a limit form inside
+            // <mrow>..<mi/></mrow> (LatteX.mayMoveLimits, slice A2 F1): 18 characters, written
+            // by the arm at this node's depth. An accent then writes at most 64 (36 of munder
+            // tags, 10 of <mo> and its one-unit glyph, 18) and a labelled brace at most 68
+            // (50 + 18), inside this allowance.
             default -> 256;
         };
     }

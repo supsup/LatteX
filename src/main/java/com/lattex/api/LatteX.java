@@ -1912,9 +1912,17 @@ public final class LatteX {
                 String acc = a.isRule()
                     ? mo(a.under() ? RULE_UNDER_CODE_POINT : RULE_OVER_CODE_POINT)
                     : mo(a.accentCodePoint());
+                // A base that may be a limit form is written <mrow>BASE<mi/></mrow>, so a
+                // renderer cannot move the accent to a script position (mayMoveLimits; slice
+                // A2 F1). One concatenation, so the base's markup is copied once here.
+                boolean shield = mayMoveLimits(a.base());
+                String open = shield ? LIMIT_SHIELD_OPEN : "";
+                String close = shield ? LIMIT_SHIELD_CLOSE : "";
                 yield a.under()
-                    ? "<munder accentunder=\"true\">" + toMathML(a.base()) + acc + "</munder>"
-                    : "<mover accent=\"true\">" + toMathML(a.base()) + acc + "</mover>";
+                    ? "<munder accentunder=\"true\">" + open + toMathML(a.base()) + close + acc
+                        + "</munder>"
+                    : "<mover accent=\"true\">" + open + toMathML(a.base()) + close + acc
+                        + "</mover>";
             }
             case OperatorName(var name, _) -> "<mo>" + xmlEscape(name) + "</mo>";
             case TextRun(var text, var style) -> textRunMathML(text, style);
@@ -2013,9 +2021,9 @@ public final class LatteX {
      * Longer names (lim, argmax) are written as before.
      */
     private static String limitsMathML(OperatorName on, MathNode sub, MathNode sup) {
-        int lower = sub == null ? LIMIT_PLAIN : limitScript(sub);
-        int upper = sup == null ? LIMIT_PLAIN : limitScript(sup);
-        if (lower == LIMIT_OPERATOR || upper == LIMIT_OPERATOR) {
+        int lower = limitClass(sub);
+        int upper = limitClass(sup);
+        if (!limitFormFits(lower, upper)) {
             return null;
         }
         String name = on.name();
@@ -2033,6 +2041,21 @@ public final class LatteX {
             return "<munder" + accentUnder + ">" + o + limitScriptMathML(sub, lower) + "</munder>";
         }
         return "<mover" + accent + ">" + o + limitScriptMathML(sup, upper) + "</mover>";
+    }
+
+    /**
+     * Whether limitsMathML writes the under/over form for scripts of these classes; otherwise
+     * it returns {@code null} and the SupSub arm writes msub/msup/msubsup. The one statement of
+     * that choice: mayMoveLimits asks it too, so the two cannot disagree on which SupSub
+     * carries {@code movablelimits="true"}.
+     */
+    private static boolean limitFormFits(int lower, int upper) {
+        return lower != LIMIT_OPERATOR && upper != LIMIT_OPERATOR;
+    }
+
+    /** The class of an absent or present limit script; an absent one is LIMIT_PLAIN. */
+    private static int limitClass(MathNode script) {
+        return script == null ? LIMIT_PLAIN : limitScript(script);
     }
 
     /** The class of one limit script: LIMIT_PLAIN, LIMIT_LONE_MO or LIMIT_OPERATOR. */
@@ -2114,14 +2137,26 @@ public final class LatteX {
      * not space-like rule it out; otherwise it may be one when any child may be.
      */
     private static boolean mayEmbellishRow(List<MathNode> items) {
-        int solid = 0;
-        for (MathNode item : items) {
-            if (surelyNotSpaceLike(item) && ++solid > 1) {
-                return false;
-            }
+        if (twoSurelyNotSpaceLike(items)) {
+            return false;
         }
         for (MathNode item : items) {
             if (mayEmbellish(item)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether at least two of a row's children are surely not space-like, which rules the row
+     * out as an embellished operator (it may hold one such child, and only space-like others).
+     * The row rule shared by mayEmbellishRow and mayMoveLimitsRow.
+     */
+    private static boolean twoSurelyNotSpaceLike(List<MathNode> items) {
+        int solid = 0;
+        for (MathNode item : items) {
+            if (surelyNotSpaceLike(item) && ++solid > 1) {
                 return true;
             }
         }
@@ -2161,6 +2196,94 @@ public final class LatteX {
     private static boolean anySurelyNotSpaceLike(List<MathNode> items) {
         for (MathNode item : items) {
             if (surelyNotSpaceLike(item)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // The wrapper the Accent arm and stackMathML put around a base that mayMoveLimits.
+    // RenderWorkBudget prices its 18 characters inside those arms' allowance.
+    private static final String LIMIT_SHIELD_OPEN = "<mrow>";
+    private static final String LIMIT_SHIELD_CLOSE = "<mi/></mrow>";
+
+    /**
+     * Whether a node's MathML may be an embellished operator whose core is the
+     * {@code <mo movablelimits="true">} of a limit form: the under/over form limitsMathML
+     * writes for a limit-taking name with scripts, as written or inside wrappers that keep it
+     * an embellished operator (slice A2 F1). The single source of the decision to shield an
+     * accent's or a stack's base.
+     *
+     * <p>Why: in compact (non-display) style both specs lay out a munder, mover or munderover
+     * whose base is "an embellished operator with the movablelimits property" as msub, msup
+     * or msubsup (MathML Core 3.4.2.1; MathML 3 3.4.4.1, 3.4.5.1 and 3.4.6.1, which also
+     * ignore accent then), so the bar, accent, brace or annotation over such a base would move
+     * to a script position beside it. The Accent arm and stackMathML therefore write such a
+     * base as {@code <mrow>BASE<mi/></mrow>}. A grouping element is an embellished operator
+     * only when it holds one and otherwise only space-like children (Core 3.2.4.1; MathML 3
+     * 3.2.5.7.3), and an {@code <mi>} is neither (Core 3.2.5.1; MathML 3 3.2.7.4), so the
+     * wrapper is not one and the rule cannot fire; the limit form inside still stacks or sets
+     * its own limits by the host style. An empty {@code <mrow/>}, an {@code <mspace/>} or an
+     * {@code <mtext>} sibling would not do: each is space-like. The cost, accepted: the
+     * operator's own spacing now sits inside the wrapper, under the bar.
+     *
+     * <p>Scope: only limitsMathML writes {@code movablelimits="true"}. A core that takes
+     * movablelimits from the operator dictionary (the large operators such as the sum) is
+     * not covered here (plan 199402bc), so an Atom and a BigOperator are false; an explicit
+     * limits mode writes {@code movablelimits="false"} anyway. An over-approximation like
+     * mayEmbellish: a wrong {@code true} only costs the wrapper. Every node kind is spelled out
+     * with no default, so a new kind must choose.
+     *
+     * <p>An Accent or a Stack is false: with this decision applied, its own output is never
+     * such an operator (a shielded base is not embellished, and an unshielded one has no such
+     * core). Not recursing into it also keeps nested accents linear.
+     */
+    private static boolean mayMoveLimits(MathNode node) {
+        return switch (node) {
+            // The source: the SupSub arm's limit form, by limitsMathML's own choice. Any other
+            // SupSub is msub/msup/msubsup, a scripted element: by its base, whose core it shares.
+            case SupSub s -> (s.base() instanceof OperatorName on && on.takesLimits()
+                    && limitFormFits(limitClass(s.sub()), limitClass(s.sup())))
+                || mayMoveLimits(s.base());
+            // mfrac: an embellished operator by its first child.
+            case Fraction f -> mayMoveLimits(f.numerator());
+            // No movablelimits="true" core: a token (an operator name without scripts writes
+            // <mo>name</mo>), a large operator (dictionary movablelimits, out of scope), an arrow
+            // or a delimiter, or an element that is never an embellished operator.
+            case Atom _, OperatorName _, BigOperator _, MathNode.MiddleDelim _,
+                 MathNode.SizedDelim _, MathNode.XArrow _, MathNode.CdArrow _, TextRun _,
+                 Spacing _, Radical _, Matrix _, MathNode.BorderMatrix _,
+                 MathNode.Tagged _ -> false;
+            // Shielded by this same decision (see above).
+            case Accent _, MathNode.Stack _ -> false;
+            // A one-child wrapper (mstyle, mpadded, mphantom, menclose, the msup of a
+            // cancelto) or no element at all: its body.
+            case MathNode.Colored c -> mayMoveLimits(c.body());
+            case MathNode.ClassOverride co -> mayMoveLimits(co.body());
+            case StyledMath sm -> mayMoveLimits(sm.body());
+            case MathNode.StyleSwitch sw -> mayMoveLimits(sw.body());
+            case MathNode.Lap l -> mayMoveLimits(l.body());
+            case Phantom p -> mayMoveLimits(p.content());
+            case MathNode.Boxed bx -> mayMoveLimits(bx.body());
+            case MathNode.Cancel c -> mayMoveLimits(c.body());
+            case MathNode.Negated n -> mayMoveLimits(n.body());
+            // An mrow. A fence is an operator beside the body, so with one the row's core is
+            // the fence or there is none; with none it is the body's.
+            case Fenced f -> !f.hasLeft() && !f.hasRight() && mayMoveLimits(f.body());
+            case MathList list -> mayMoveLimitsRow(list.items());
+        };
+    }
+
+    /**
+     * An mrow may be such an operator when it may hold one and otherwise only space-like
+     * children: mayEmbellishRow's rule, with mayMoveLimits for the one child.
+     */
+    private static boolean mayMoveLimitsRow(List<MathNode> items) {
+        if (twoSurelyNotSpaceLike(items)) {
+            return false;
+        }
+        for (MathNode item : items) {
+            if (mayMoveLimits(item)) {
                 return true;
             }
         }
@@ -2430,19 +2553,27 @@ public final class LatteX {
      */
     private static String stackMathML(MathNode.Stack st) {
         String base = toMathML(st.base());
+        // A base that may be a limit form is written <mrow>BASE<mi/></mrow> (mayMoveLimits;
+        // slice A2 F1). Only the base: a shielded brace is not an embellished operator, so its
+        // label's munder or mover needs nothing.
+        boolean shield = mayMoveLimits(st.base());
+        String open = shield ? LIMIT_SHIELD_OPEN : "";
+        String close = shield ? LIMIT_SHIELD_CLOSE : "";
         return switch (st.kind()) {
             case UNDERBRACE -> {
-                String braced = "<munder>" + base + "<mo>&#9183;</mo></munder>";
+                String braced = "<munder>" + open + base + close + "<mo>&#9183;</mo></munder>";
                 yield st.below() == null ? braced
                     : "<munder>" + braced + toMathML(st.below()) + "</munder>";
             }
             case OVERBRACE -> {
-                String braced = "<mover>" + base + "<mo>&#9182;</mo></mover>";
+                String braced = "<mover>" + open + base + close + "<mo>&#9182;</mo></mover>";
                 yield st.above() == null ? braced
                     : "<mover>" + braced + toMathML(st.above()) + "</mover>";
             }
-            case STACKREL, OVERSET -> "<mover>" + base + toMathML(st.above()) + "</mover>";
-            case UNDERSET -> "<munder>" + base + toMathML(st.below()) + "</munder>";
+            case STACKREL, OVERSET -> "<mover>" + open + base + close + toMathML(st.above())
+                + "</mover>";
+            case UNDERSET -> "<munder>" + open + base + close + toMathML(st.below())
+                + "</munder>";
         };
     }
 

@@ -57,7 +57,15 @@ below are kept verbatim as their branches wrote them.
   the `<msub>`, `<msup>` or `<msubsup>` form it had before. Second, a name of a single
   character (`\operatorname*{x}`) is written with `stretchy="false"`, so it does not
   stretch over its limits. Ordinary limits (`\lim_{x\to 0}`, `\max_i`) get no new
-  attribute. Not yet covered: `\varliminf`, `\varlimsup`, `\varinjlim`, `\varprojlim` and
+  attribute. A limit form that is itself the base of an accent or a stack
+  (`\overline{\lim_n}`, `\hat{\sup_k}`, `\underset{X}{\lim_n}`, `\underbrace{\lim_n}_{X}`)
+  is written inside `<mrow>...<mi/></mrow>`, so that outside display style a renderer
+  keeps the mark over or under it instead of moving it to a script position; the accepted
+  cost is that the operator's own spacing now sits under the mark, so in display style a
+  bar overhangs the stacked limit slightly where it used to fit, and not yet covered is a
+  large operator as such a base (`\overline{\sum_n}`), whose mark still moves outside
+  display style (plan 199402bc). Not yet covered:
+  `\varliminf`, `\varlimsup`, `\varinjlim`, `\varprojlim` and
   `\mathop{...}` with scripts still emit `<msub>`/`<msup>`. Names that take no limits
   (`\sin`, `\log`, `\operatorname{...}`) keep `<msub>`/`<msup>` and their `<mo>` token.
 - An explicit math style now reaches MathML (audit cb3b4518 F4; needs-fix 1795).
