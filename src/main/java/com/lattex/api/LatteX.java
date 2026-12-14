@@ -1,5 +1,7 @@
 package com.lattex.api;
 
+import com.lattex.layout.RenderWorkBudget;
+
 import java.util.List;
 
 import java.util.ArrayList;
@@ -60,6 +62,19 @@ import java.util.Map;
  */
 public final class LatteX {
 
+    /**
+     * The reserved substring a caller tests for (plan 14579fe4, lattex project, rulings
+     * stafficy/35665 and 35720): a render that drew the font's missing-glyph box ends its
+     * aria-label with {@code " (missing glyph: U+XXXX, U+YYYY)"}, naming the characters the
+     * author typed, in order of first appearance, each once, at most eight then
+     * {@code ", +N more"}. No clean render contains it: author text that spells it (a
+     * {@code \text} label, an {@code a11y.label}) has a zero-width space U+200B put after the
+     * word "glyph" once the text is normalised, which a screen reader does not voice and
+     * which breaks the match. The mark is text of the one aria-label the SVG root already
+     * carries, inside the emitter's minimal subset (CONTRIBUTING section 5).
+     */
+    public static final String MISSING_GLYPH_MARK = "(missing glyph: U+";
+
     /** Default display font size, in user units (px at 1:1). */
     public static final double DISPLAY_FONT_SIZE = 40.0;
 
@@ -101,12 +116,20 @@ public final class LatteX {
             return stage.get();
         } catch (MathSyntaxException e) {
             throw e;
-        } catch (StackOverflowError | RuntimeException e) {
+        } catch (StackOverflowError e) {
+            // A compile-time constant on purpose (plan 28201def): this arm can run on a stack with
+            // very little room left, and a run-time string concatenation is linked on first use,
+            // which is exactly the kind of one-time work that overflows again there. The text is
+            // what the arm below produces for an overflow, whose message is null.
+            throw new MathSyntaxException(STACK_OVERFLOW_RENDER_FAILURE, e);
+        } catch (RuntimeException e) {
             throw new MathSyntaxException("internal render failure ("
                 + e.getClass().getSimpleName()
                 + (e.getMessage() == null ? "" : ": " + e.getMessage()) + ")", e);
         }
     }
+
+    private static final String STACK_OVERFLOW_RENDER_FAILURE = "internal render failure (StackOverflowError)";
 
     /**
      * Diagnostic render (L6.2, plan lattex-containment-diagnostics): the same SVG
@@ -214,6 +237,20 @@ public final class LatteX {
         return sb.toString();
     }
 
+    /**
+     * Plan 14579fe4: with the host's strictGlyphs on, a glyph the font lacks fails the render
+     * (render, renderStyledHtml and the tryRenderMath seam, which absorbs it as empty);
+     * renderWithDiagnostics reports it as UNSUPPORTED_CONSTRUCT. Off, plan a1866884 stands.
+     */
+    private static void enforceStrictGlyphs(RenderOptions opts, Layout layout) {
+        if (opts.strictGlyphs()) {
+            String unmapped = unmappedReport(layout);
+            if (!unmapped.isEmpty()) {
+                throw new MathSyntaxException("the font has no glyph for " + unmapped + " (strictGlyphs)");
+            }
+        }
+    }
+
     private static RenderResult diagnosticRender(String latex, RenderOptions opts) {
         String stage = "parse";
         try {
@@ -236,6 +273,13 @@ public final class LatteX {
             String svg = SvgEmitter.emit(
                 layout, font, describe(body), style.color(), opts.fluid());
             String unmapped = unmappedReport(layout);
+            if (!unmapped.isEmpty() && opts.strictGlyphs()) {
+                // Plan 14579fe4: the host opted in to strictness, so the condition plan
+                // a1866884 keeps non-fatal by default is a failure here, with no SVG.
+                return new RenderResult("", new Diagnostics(Outcome.UNSUPPORTED_CONSTRUCT, "layout",
+                    "the font has no glyph for " + unmapped + " (strictGlyphs)",
+                    -1, "unmapped-glyph:" + unmapped, -1, ""));
+            }
             if (!unmapped.isEmpty()) {
                 // Non-fatal by construction: outcome stays OK so the host's renderErrors()
                 // gate cannot swap this SVG for an error card. A doc build must not lose a
@@ -369,7 +413,9 @@ public final class LatteX {
             // fluid is a HOST flag (like interactiveExpansion): it reads from the
             // caller's opts even when a \lx wrapper overrides the styling, and it is
             // NOT part of the \lx sub-language — an author can never turn it on.
-            return SvgEmitter.emit(layout, font, describe(body), style.color(), opts.fluid());
+            String svg = SvgEmitter.emit(layout, font, describe(body), style.color(), opts.fluid());
+            enforceStrictGlyphs(opts, layout);
+            return svg;
         });
     }
 
@@ -398,7 +444,7 @@ public final class LatteX {
      * the SVG — sanitizer-safe, and composes with fx enter-transforms).
      */
     public static InlineSvgResult renderInlineResult(String latex) {
-        return containRender(() -> renderInlinePair(latex, RenderOptions.defaults().inline(), false)).result();
+        return containRender(() -> renderInlinePair(latex, RenderOptions.defaults().inline(), false).result());
     }
 
     /**
@@ -440,6 +486,7 @@ public final class LatteX {
             fontSize, fStyle.mathStyle(), false);
         Layout layout = LayoutEngine.layout(body, ctx);
         String svg = SvgEmitter.emit(layout, font, describe(body), fStyle.color());
+        enforceStrictGlyphs(opts, layout);
         double depthEm = Math.max(0.0, layout.maxY()) / fontSize;
         double heightEm = Math.max(0.0, -layout.minY()) / fontSize;
         Map<String, String> attrs = Map.of();
@@ -624,6 +671,7 @@ public final class LatteX {
             // fluid rides the HOST opts (never the \lx wrapper) and lands on the <svg>
             // element only — the container's attribute surface is untouched.
             String svg = SvgEmitter.emit(layout, font, describe(body), style.color(), opts.fluid());
+            enforceStrictGlyphs(opts, layout);
 
             // The `thread` and `cancel` effects both read data-lx-glyphmap (thread lights
             // every occurrence of a hovered token; cancel strikes+puffs a code point that
@@ -836,8 +884,9 @@ public final class LatteX {
               .append(htmlAttrEscape(e.getValue())).append('"');
         }
         // a11y label — stored RAW; legality policy + HTML-attr escaping applied here.
+        // An author label may not spell the missing-glyph mark (Fixpoint review of 6160f84).
         sem.a11yLabelValue().ifPresent(v -> sb.append(" aria-label=\"")
-            .append(htmlAttrEscape(v)).append('"'));
+            .append(com.lattex.parse.OutputLegality.unmark(htmlAttrEscape(v))).append('"'));
         // Canonical URL-safe ASCII only; empty encoding differs from no carrier.
         if (source != null) {
             sb.append(" data-lx-source=\"").append(source).append('"');
@@ -1032,6 +1081,7 @@ public final class LatteX {
         Layout layout = LayoutEngine.layout(seamBody, ctx);
         // fluid rides the HOST opts, never the \lx wrapper, exactly as in render(latex, opts).
         String svg = SvgEmitter.emit(layout, font, describe(seamBody), seamStyle.color(), opts.fluid());
+        enforceStrictGlyphs(opts, layout); // a strict failure is absorbed like any other: empty
         // SAME gate as renderStyledHtml — usesGlyphmap is the ONE producer for the
         // stamping decision, so the seam and the wrapper path cannot drift on whether
         // the sidecar rides the container. A literal THREAD check here silently left
@@ -1108,36 +1158,548 @@ public final class LatteX {
         return sb.toString();
     }
 
+    /**
+     * Reads a row aloud (plan fd362dd3, lattex project; ruling stafficy/35638 for the script
+     * characters; reviews 35705, 35715 and 35732). What a listener should hear as one word,
+     * where the plain join read glyph by glyph:
+     * <ul>
+     * <li>a NUMBER: digits of one numbering system (a digit-only group {@code {23}} included),
+     *     with a decimal point or a braced {@code {,}} between digits, or a point before them
+     *     (163, 0.5, .5, 4,372); a bare or {@code \mathpunct} comma stays a separator, as it is
+     *     drawn (f(1, 2)). TeX puts a script on the LAST digit (10^{-3}), so the whole number
+     *     carries it; a combining mark after a number sits over its last digit only, as
+     *     0.1\bar{6} draws, and reads so ("0.1 bar over 6");</li>
+     * <li>a run of the font's own script characters after a base, its superscripts as one
+     *     script and its subscripts as another, each read as the command form reads (x² is
+     *     "x squared", x⁻¹ "x to the power of - 1"), and only where the font draws them: a
+     *     character drawn as the missing-glyph box is read as itself. With no base in front
+     *     (at the start, or after an operator: ²³⁵U, x + ²³⁵U) the run is read whole
+     *     ("superscript 235"). Ordinal indicators (ª, º) are letters, not scripts;</li>
+     * <li>a combining mark after a base, read as its accent command reads (x with U+0304 is
+     *     "bar over x", as \bar{x} is), also when the mark itself carries a script.</li>
+     * </ul>
+     * Linear in the row: a word's accents are joined once. Labels only: no geometry changes.
+     */
+    private static String describeRow(List<MathNode> items) {
+        RowWords row = new RowWords();
+        int n = items.size();
+        int i = 0;
+        while (i < n) {
+            MathNode it = items.get(i);
+            boolean leadingPoint = isDecimalPoint(it) && i + 1 < n && startsNumber(items.get(i + 1));
+            if (digitText(it) != null || leadingPoint) {
+                StringBuilder number = new StringBuilder();
+                int j = i;
+                if (leadingPoint) {
+                    number.append('.');
+                    j++;
+                }
+                MathNode first = items.get(j);
+                int zero = zeroOfDigits(first instanceof SupSub s0 ? s0.base() : first);
+                SupSub scripts = null;
+                while (j < n) {
+                    MathNode x = items.get(j);
+                    String d = digitText(x, zero);
+                    if (d != null) {
+                        number.append(d);
+                        j++;
+                    } else if (x instanceof SupSub ss && digitText(ss.base(), zero) != null) {
+                        number.append(digitText(ss.base(), zero));
+                        scripts = ss;
+                        j++;
+                        break;
+                    } else if (j + 1 < n && isEmptyGroup(x) && number.length() > 0 && continuesNumber(items.get(j + 1), zero)) {
+                        j++; // 1{}23 draws as 123
+                    } else if (j + 1 < n && (isDecimalPoint(x) || isBracedComma(x)) && continuesNumber(items.get(j + 1), zero)) {
+                        number.append(isBracedComma(x) ? ',' : '.');
+                        j++;
+                    } else {
+                        break;
+                    }
+                }
+                String num = number.toString();
+                if (scripts != null) {
+                    row.add(num, true).script(words(scripts.sup()), words(scripts.sub()));
+                } else if (j < n && markFollows(items.get(j)) && num.codePointCount(0, num.length()) > 1) {
+                    // the mark sits over the LAST digit only, as 0.1\bar{6} draws; a point or comma
+                    // left at the end of the head is its own word, as 0.\bar{3} reads it
+                    int last = num.offsetByCodePoints(num.length(), -1);
+                    String head = num.substring(0, last);
+                    char end = head.charAt(head.length() - 1);
+                    if (end == '.' || end == ',') {
+                        if (head.length() > 1) {
+                            row.add(head.substring(0, head.length() - 1), true);
+                        }
+                        row.add(String.valueOf(end), false);
+                    } else {
+                        row.add(head, true);
+                    }
+                    row.add(num.substring(last), true);
+                } else {
+                    row.add(num, true);
+                }
+                i = j;
+                continue;
+            }
+            if (scriptKind(it) != 0) {
+                List<MathNode> sup = new ArrayList<>();
+                List<MathNode> sub = new ArrayList<>();
+                int j = i;
+                while (j < n && scriptKind(items.get(j)) != 0) {
+                    (scriptKind(items.get(j)) == 2 ? sub : sup).addAll(scriptContent(items.get(j)));
+                    j++;
+                }
+                String supWords = sup.isEmpty() ? null : describeRow(sup);
+                String subWords = sub.isEmpty() ? null : describeRow(sub);
+                if (row.lastIsBase()) {
+                    row.last().script(supWords, subWords);
+                } else {
+                    row.add(wholeScriptRun(supWords, subWords), true);
+                }
+                i = j;
+                continue;
+            }
+            String accent = combiningAccent(it);
+            if (accent != null && row.lastIsBase()) {
+                row.last().mark(accentName(accent));
+                i++;
+                continue;
+            }
+            if (it instanceof SupSub ss) {
+                String markOnIt = combiningAccent(ss.base());
+                int kind = scriptKind(ss.base());
+                if ((markOnIt != null || kind != 0) && row.lastIsBase()) {
+                    // a mark or a script character that itself carries a TeX script (x, U+0304, ^2):
+                    // it lands where it is drawn, then its own scripts follow it
+                    Word w = row.last();
+                    if (markOnIt != null) {
+                        w.mark(accentName(markOnIt));
+                    } else {
+                        String c = describeRow(scriptContent(ss.base()));
+                        w.script(kind == 1 ? c : null, kind == 2 ? c : null);
+                    }
+                    w.closeSegment();
+                    w.script(words(ss.sup()), words(ss.sub()));
+                    i++;
+                    continue;
+                }
+                if (markOnIt == null && kind == 0) {
+                    // an ordinary scripted nucleus: its scripts stay open, so a mark that follows
+                    // lands on the script it is drawn over (x^2 then U+0304), not on the whole word
+                    row.add(describe(ss.base()), true).script(words(ss.sup()), words(ss.sub()));
+                    i++;
+                    continue;
+                }
+            }
+            String part = describe(it);
+            if (!part.isEmpty()) {
+                row.add(part, isBaseNode(it));
+            }
+            i++;
+        }
+        return row.join();
+    }
+
+    private static String words(MathNode n) {
+        return n == null ? null : describe(n);
+    }
+
+    /**
+     * The words of a row. Each word is built from parts and rendered ONCE, at the end: accents
+     * over the whole word as prefixes, the core, then script segments. Nothing re-copies a
+     * growing word, so any mix of marks and scripts is linear (Fixpoint review of 17e5c34, B1).
+     */
+    private static final class RowWords {
+        private final List<Word> words = new ArrayList<>();
+
+        Word add(String text, boolean base) {
+            Word w = new Word(text, base);
+            words.add(w);
+            return w;
+        }
+
+        boolean lastIsBase() {
+            return !words.isEmpty() && words.get(words.size() - 1).base;
+        }
+
+        Word last() {
+            return words.get(words.size() - 1);
+        }
+
+        String join() {
+            StringBuilder sb = new StringBuilder();
+            for (Word w : words) {
+                int before = sb.length();
+                if (before > 0) {
+                    sb.append(' ');
+                }
+                int start = sb.length();
+                w.render(sb);
+                if (sb.length() == start) {
+                    sb.setLength(before);
+                }
+            }
+            return sb.toString();
+        }
+    }
+
+    /**
+     * One word: accents over all of it (outermost first), its core, and its script segments. A
+     * mark lands on the OPEN segment when there is one, because that is where it is drawn (x,
+     * superscript two, bar: the bar is over the 2), and over the whole word otherwise.
+     */
+    private static final class Word {
+        private final java.util.ArrayDeque<String> prefixes = new java.util.ArrayDeque<>();
+        private final String core;
+        private final List<Segment> segments = new ArrayList<>();
+        private boolean open;
+        final boolean base;
+
+        Word(String core, boolean base) {
+            this.core = core;
+            this.base = base;
+        }
+
+        void mark(String name) {
+            if (open) {
+                segments.get(segments.size() - 1).mark(name);
+            } else {
+                prefixes.addFirst(name);
+            }
+        }
+
+        /** A script after this word: it joins the open segment if that lacks its kind (x_1 then
+         *  superscript two reads as x_1^2), else it starts a new one. */
+        void script(String sup, String sub) {
+            if (sup == null && sub == null) {
+                return;
+            }
+            Segment s = open ? segments.get(segments.size() - 1) : null;
+            if (s != null && s.accepts(sup, sub)) {
+                s.add(sup, sub);
+            } else {
+                Segment t = new Segment();
+                t.add(sup, sub);
+                segments.add(t);
+            }
+            open = true;
+        }
+
+        void closeSegment() {
+            open = false;
+        }
+
+        void render(StringBuilder out) {
+            int start = out.length();
+            for (String p : prefixes) {
+                out.append(p).append(' ');
+            }
+            out.append(core);
+            for (Segment s : segments) {
+                if (out.length() > start && out.charAt(out.length() - 1) != ' ') {
+                    out.append(' ');
+                }
+                s.render(out);
+            }
+        }
+    }
+
+    /** A script segment: its superscript and subscript words, and the marks drawn over each. */
+    private static final class Segment {
+        private String sup;
+        private String sub;
+        private final List<String> supMarks = new ArrayList<>();
+        private final List<String> subMarks = new ArrayList<>();
+        private boolean lastWasSub;
+
+        boolean accepts(String sp, String sb) {
+            return (sp == null || sup == null) && (sb == null || sub == null);
+        }
+
+        void add(String sp, String sb) {
+            if (sp != null) {
+                sup = sp;
+                lastWasSub = false;
+            }
+            if (sb != null) {
+                sub = sb;
+                lastWasSub = true;
+            }
+        }
+
+        void mark(String name) {
+            (lastWasSub && sub != null ? subMarks : supMarks).add(name);
+        }
+
+        void render(StringBuilder out) {
+            if (sub == null) {
+                if (supMarks.isEmpty() && sup.equals("2")) {
+                    out.append("squared");
+                } else {
+                    out.append("to the power of ");
+                    withMarks(out, sup, supMarks);
+                }
+            } else if (sup == null) {
+                out.append("sub ");
+                withMarks(out, sub, subMarks);
+            } else {
+                out.append("sub ");
+                withMarks(out, sub, subMarks);
+                out.append(" to the power of ");
+                withMarks(out, sup, supMarks);
+            }
+        }
+
+        /** The words with the marks over their LAST character, as drawn: "23" with a bar is
+         *  "2 bar over 3". A number keeps the rest of itself as one word, and a point or comma
+         *  left at its end is its own word, as the row reads 0.\bar{3} (Lattice 1752): "0.5"
+         *  with a bar is "0 . bar over 5", "4,372" is "4,37 bar over 2". Later marks are outer. */
+        private static void withMarks(StringBuilder out, String words, List<String> marks) {
+            if (marks.isEmpty()) {
+                out.append(words);
+                return;
+            }
+            int sp = words.lastIndexOf(' ');
+            String head = words.substring(0, sp + 1);
+            String last = words.substring(sp + 1);
+            if (isNumberWord(last)) {
+                int k = last.offsetByCodePoints(last.length(), -1);
+                String rest = last.substring(0, k);
+                char end = rest.charAt(rest.length() - 1);
+                if (end == '.' || end == ',') {
+                    if (rest.length() > 1) {
+                        head = head + rest.substring(0, rest.length() - 1) + " ";
+                    }
+                    head = head + end + " ";
+                } else {
+                    head = head + rest + " ";
+                }
+                last = last.substring(k);
+            }
+            out.append(head);
+            for (int m = marks.size() - 1; m >= 0; m--) {
+                out.append(marks.get(m)).append(' ');
+            }
+            out.append(last);
+        }
+    }
+
+    /** A word the number builder made: more than one character, ending in a digit, of digits
+     *  and the points and grouping commas it joins (".5" and "1.5.2" included). */
+    private static boolean isNumberWord(String w) {
+        int count = w.codePointCount(0, w.length());
+        if (count < 2 || !Character.isDigit(w.codePointBefore(w.length()))) {
+            return false;
+        }
+        return w.codePoints().allMatch(c -> Character.isDigit(c) || c == '.' || c == ',');
+    }
+
+    /** A script run with no base in front of it, read whole: "superscript 235", "subscript 12". */
+    private static String wholeScriptRun(String sup, String sub) {
+        if (sub == null) {
+            return "superscript " + sup;
+        }
+        if (sup == null) {
+            return "subscript " + sub;
+        }
+        return "subscript " + sub + " superscript " + sup;
+    }
+
+    /** A script character's content as the atoms its command form would hold: x⁻¹ as x^{-1}. */
+    private static List<MathNode> scriptContent(MathNode n) {
+        String d = java.text.Normalizer.normalize(Character.toString(((Atom) n).codePoint()), java.text.Normalizer.Form.NFKD);
+        List<MathNode> atoms = new ArrayList<>();
+        // the decomposition of a superscript minus is U+2212; a command form holds the typed '-'
+        d.codePoints().forEach(cp -> atoms.add(new Atom(cp == 0x2212 ? '-' : cp, MathNode.MathClass.ORD, false)));
+        return atoms;
+    }
+
+    /** A decimal point: a bare '.', or one forced ordinary ({@code 1\mathord{.}5} draws as 1.5). */
+    private static boolean isDecimalPoint(MathNode n) {
+        return isAtomOf(n, '.') || (n instanceof MathNode.ClassOverride co && co.forcedClass() == MathNode.MathClass.ORD
+            && isAtomOf(co.body(), '.'));
+    }
+
+    private static boolean isEmptyGroup(MathNode n) {
+        return n instanceof MathList(var g) && g.isEmpty();
+    }
+
+    /** A digit, or a digit carrying a script, that can start a number after a leading point (.5^2). */
+    private static boolean startsNumber(MathNode n) {
+        return digitText(n) != null || (n instanceof SupSub ss && digitText(ss.base()) != null);
+    }
+
+    /** A combining mark, bare or carrying a TeX script (0.16, U+0304, ^2), next in the row. */
+    private static boolean markFollows(MathNode n) {
+        return combiningAccent(n) != null || (n instanceof SupSub ss && combiningAccent(ss.base()) != null);
+    }
+
+    /**
+     * Whether a described item is something a following script or mark sits on: not an
+     * operator, an opening or a punctuation, by its EFFECTIVE class, so {@code \mathbin{+}}
+     * is an operator as a bare + is (Lattice review of f94842f).
+     */
+    private static boolean isBaseNode(MathNode n) {
+        if (n instanceof MathNode.Colored c) {
+            return isBaseNode(c.body()); // colour is presentation: a red + is still an operator
+        }
+        if (n instanceof BigOperator || n instanceof MathNode.SizedDelim || n instanceof MathNode.MiddleDelim) {
+            return false; // a \sum or a \big( is not what a following script or mark sits on
+        }
+        MathNode.MathClass c = n instanceof Atom a ? a.mathClass()
+            : n instanceof MathNode.ClassOverride co ? co.forcedClass() : null;
+        if (c == null) {
+            return true;
+        }
+        return switch (c) {
+            case BIN, REL, OPEN, PUNCT -> false;
+            default -> true;
+        };
+    }
+
+    /** The digits of a digit atom or a digit-only group of the given numbering system, else null. */
+    private static String digitText(MathNode n, int zero) {
+        if (isDigitAtom(n)) {
+            return zeroOf(n) == zero ? Character.toString(((Atom) n).codePoint()) : null;
+        }
+        if (n instanceof MathList(var group) && !group.isEmpty()) {
+            StringBuilder sb = new StringBuilder();
+            for (MathNode g : group) {
+                if (!isDigitAtom(g) || zeroOf(g) != zero) {
+                    return null;
+                }
+                sb.appendCodePoint(((Atom) g).codePoint());
+            }
+            return sb.toString();
+        }
+        return null;
+    }
+
+    /** {@link #digitText(MathNode, int)} in the node's own numbering system. */
+    private static String digitText(MathNode n) {
+        int zero = zeroOfDigits(n);
+        return zero < 0 ? null : digitText(n, zero);
+    }
+
+    /** The zero of the numbering system of a digit atom or of a group's first digit, or -1. */
+    private static int zeroOfDigits(MathNode n) {
+        if (isDigitAtom(n)) {
+            return zeroOf(n);
+        }
+        if (n instanceof MathList(var group) && !group.isEmpty() && isDigitAtom(group.get(0))) {
+            return zeroOf(group.get(0));
+        }
+        return -1;
+    }
+
+    /** A decimal digit of any numbering system (ASCII, math bold, full-width, Arabic-Indic, ...). */
+    private static boolean isDigitAtom(MathNode n) {
+        return n instanceof Atom a && Character.getType(a.codePoint()) == Character.DECIMAL_DIGIT_NUMBER;
+    }
+
+    /** The code point of the zero of a digit's numbering system: digits of one system join. */
+    private static int zeroOf(MathNode n) {
+        int cp = ((Atom) n).codePoint();
+        return cp - Character.digit(cp, 10);
+    }
+
+    private static boolean continuesNumber(MathNode n, int zero) {
+        MathNode d = n instanceof SupSub ss ? ss.base() : n;
+        return digitText(d, zero) != null;
+    }
+
+    /** How a base with scripts reads: "x squared", "x to the power of n", "x sub i ...". */
+    private static String scripted(String b, MathNode sup, MathNode sub) {
+        return scriptedWords(b, sup == null ? null : describe(sup), sub == null ? null : describe(sub));
+    }
+
+    /** The one reading rule for scripts, given their words; {@code null} means absent. */
+    private static String scriptedWords(String b, String sup, String sub) {
+        // an empty base ({}_{i}, or a Unicode script with nothing before it) reads 'sub i', not
+        // ' sub i' (Fixpoint review of 6160f84, plan 14579fe4)
+        String base = b.isEmpty() ? "" : b + " ";
+        if (sub == null) {
+            return sup.equals("2") ? base + "squared" : base + "to the power of " + sup;
+        }
+        if (sup == null) {
+            return base + "sub " + sub;
+        }
+        return base + "sub " + sub + " to the power of " + sup;
+    }
+
+    private static boolean isAtomOf(MathNode n, int cp) {
+        return n instanceof Atom a && a.codePoint() == cp;
+    }
+
+    /**
+     * {@code {,}}: TeX's group separator, a comma wrapped to an ORDINARY atom. A comma forced
+     * to another class ({@code \mathpunct{,}}) is drawn, spaced and read as a separator.
+     */
+    private static boolean isBracedComma(MathNode n) {
+        return n instanceof MathNode.ClassOverride co && co.forcedClass() == MathNode.MathClass.ORD && isAtomOf(co.body(), ',');
+    }
+
+    /**
+     * 1 for a superscript character, 2 for a subscript one, 0 otherwise: a single atom whose
+     * compatibility decomposition is one other character and whose Unicode name marks it as
+     * a superscript, a subscript or a modifier letter (the script characters the parser left
+     * as the font's own glyphs because the font draws them).
+     */
+    private static int scriptKind(MathNode n) {
+        if (!(n instanceof Atom a)) {
+            return 0;
+        }
+        if (FontHolder.FONT.glyphId(a.codePoint()) == 0) {
+            return 0; // drawn as the missing-glyph box: read as itself, never as a script
+        }
+        String ch = Character.toString(a.codePoint());
+        String d = java.text.Normalizer.normalize(ch, java.text.Normalizer.Form.NFKD);
+        if (d.equals(ch) || d.codePointCount(0, d.length()) != 1) {
+            return 0;
+        }
+        String name = Character.getName(a.codePoint());
+        if (name == null) {
+            return 0;
+        }
+        if (name.contains("SUBSCRIPT")) {
+            return 2;
+        }
+        return name.startsWith("SUPERSCRIPT") || name.startsWith("MODIFIER LETTER SMALL")
+            || name.startsWith("MODIFIER LETTER CAPITAL") ? 1 : 0; // ª and º are letters, not scripts
+    }
+
+    /** The accent command a combining mark reads as, or null if it is not one we name. */
+    private static String combiningAccent(MathNode n) {
+        if (!(n instanceof Atom a)) {
+            return null;
+        }
+        return switch (a.codePoint()) {
+            case 0x0300 -> "grave";
+            case 0x0301 -> "acute";
+            case 0x0302 -> "hat";
+            case 0x0303 -> "tilde";
+            case 0x0304 -> "bar";
+            case 0x0305 -> "overline";
+            case 0x0306 -> "breve";
+            case 0x0307 -> "dot";
+            case 0x0308 -> "ddot";
+            case 0x030A -> "mathring";
+            case 0x030C -> "check";
+            case 0x20D7 -> "vec";
+            default -> null;
+        };
+    }
+
     /** A plain-language accessibility label for a math tree. */
     static String describe(MathNode node) {
         return switch (node) {
-            case Atom atom -> Character.toString(atom.codePoint());
+            case Atom atom -> scriptKind(atom) != 0 // a lone script character reads whole: superscript 2
+                ? wholeScriptRun(scriptKind(atom) == 1 ? describeRow(scriptContent(atom)) : null,
+                    scriptKind(atom) == 2 ? describeRow(scriptContent(atom)) : null)
+                : Character.toString(atom.codePoint());
             case MathNode.MiddleDelim(var delimCp) -> Character.toString(delimCp);
-            case MathList(var items) -> {
-                StringBuilder sb = new StringBuilder();
-                for (MathNode item : items) {
-                    String part = describe(item);
-                    if (part.isEmpty()) {
-                        continue;
-                    }
-                    if (sb.length() > 0) {
-                        sb.append(' ');
-                    }
-                    sb.append(part);
-                }
-                yield sb.toString();
-            }
-            case SupSub(var base, var sup, var sub) -> {
-                String b = describe(base);
-                if (sub == null) {
-                    String exp = describe(sup);
-                    yield exp.equals("2") ? b + " squared" : b + " to the power of " + exp;
-                }
-                if (sup == null) {
-                    yield b + " sub " + describe(sub);
-                }
-                yield b + " sub " + describe(sub) + " to the power of " + describe(sup);
-            }
+            case MathList(var items) -> describeRow(items);
+            case SupSub(var base, var sup, var sub) -> scripted(describe(base), sup, sub);
             case Fraction f -> f.hasRule()
                 ? "the fraction " + describe(f.numerator()) + " over " + describe(f.denominator())
                 : describe(f.numerator()) + " choose " + describe(f.denominator());
@@ -1255,6 +1817,7 @@ public final class LatteX {
      * helper, so the two can never disagree on the root element.
      */
     private static String mathmlDocument(MathNode node) {
+        RenderWorkBudget.checkMathML(node);
         return "<math xmlns=\"http://www.w3.org/1998/Math/MathML\">" + toMathML(node) + "</math>";
     }
 
@@ -1273,6 +1836,28 @@ public final class LatteX {
                 yield sb.append("</mrow>").toString();
             }
             case SupSub(var base, var sup, var sub) -> {
+                // A limit-taking operator name (\lim, \max, \operatorname*{argmax}) stacks its
+                // scripts as limits in display style and sets them beside otherwise: the SVG
+                // tests the same base with ctx.isDisplay() (LayoutEngine's SupSub arm). This
+                // serializer does not choose between the two forms: it emits the under/over
+                // form and marks the operator movablelimits="true", which tells the renderer to
+                // set the limits beside outside display style. The renderer takes the style
+                // from the host (the <math> root has no display attribute) or from an explicit
+                // switch, which is written as an <mstyle> (the StyleSwitch arm below).
+                // A name without limits (\sin) keeps msub/msup below. Audit cb3b4518 F4.
+                //
+                // An under/over script that is an operator is not drawn as a subscript would
+                // be: a stretchy one stretches to the width of the name, and in MathML 3 one
+                // the dictionary marks as an accent defaults to an accent (full size, close).
+                // limitsMathML guards a lone <mo> script against both, and returns null for
+                // any other script that is or may be an embellished operator, so this falls
+                // through to the msub/msup/msubsup below, the pre-F4 form (needs-fix 1795).
+                if (base instanceof OperatorName on && on.takesLimits()) {
+                    String limits = limitsMathML(on, sub, sup);
+                    if (limits != null) {
+                        yield limits;
+                    }
+                }
                 String b = toMathML(base);
                 if (sub != null && sup != null) {
                     yield "<msubsup>" + b + toMathML(sub) + toMathML(sup) + "</msubsup>";
@@ -1295,7 +1880,7 @@ public final class LatteX {
                     + toMathML(c.body()) + "</mstyle>";
             // The forced class steers TeX-style inter-atom spacing in the SVG layout
             // only; MathML spaces from its own operator dictionary and takes no such
-            // hint, so this wrapper is transparent here, like StyleSwitch.
+            // hint, so this wrapper is transparent here.
             case MathNode.ClassOverride co -> toMathML(co.body());
             case MathNode.Boxed bx ->
                 "<menclose notation=\"box\">" + toMathML(bx.body()) + "</menclose>";
@@ -1386,12 +1971,20 @@ public final class LatteX {
                 String acc = a.isRule()
                     ? mo(a.under() ? RULE_UNDER_CODE_POINT : RULE_OVER_CODE_POINT)
                     : mo(a.accentCodePoint());
+                // A base that may be a limit form is written <mrow>BASE<mi/></mrow>, so a
+                // renderer cannot move the accent to a script position (mayMoveLimits; slice
+                // A2 F1). One concatenation, so the base's markup is copied once here.
+                boolean shield = mayMoveLimits(a.base());
+                String open = shield ? LIMIT_SHIELD_OPEN : "";
+                String close = shield ? LIMIT_SHIELD_CLOSE : "";
                 yield a.under()
-                    ? "<munder accentunder=\"true\">" + toMathML(a.base()) + acc + "</munder>"
-                    : "<mover accent=\"true\">" + toMathML(a.base()) + acc + "</mover>";
+                    ? "<munder accentunder=\"true\">" + open + toMathML(a.base()) + close + acc
+                        + "</munder>"
+                    : "<mover accent=\"true\">" + open + toMathML(a.base()) + close + acc
+                        + "</mover>";
             }
             case OperatorName(var name, _) -> "<mo>" + xmlEscape(name) + "</mo>";
-            case TextRun(var text, _) -> "<mtext>" + xmlEscape(text) + "</mtext>";
+            case TextRun(var text, var style) -> textRunMathML(text, style);
             case Matrix m -> matrixMathML(m);
             case MathNode.BorderMatrix bm -> borderMatrixMathML(bm);
             case MathNode.Stack st -> stackMathML(st);
@@ -1414,9 +2007,351 @@ public final class LatteX {
                 String under = cd.labelB() == null ? "<none/>" : toMathML(cd.labelB());
                 yield "<munderover>" + op + under + over + "</munderover>";
             }
-            case StyledMath sm -> toMathML(sm.body()); // the \lx wrapper is transparent to MathML
-            case MathNode.StyleSwitch sw -> toMathML(sw.body()); // \displaystyle etc.: presentation, not structure
+            // A top-level \lx wrapper. Its style.mathstyle seeds the SVG's layout style (render
+            // reads style.mathStyle()), so a style other than display is written as the same
+            // mstyle a switch writes. Display is also the value when the option is unset
+            // (LxOptionsParser's default), so it adds nothing and the MathML follows its host,
+            // as before. The wrapper's other options are still not carried into MathML.
+            case StyledMath sm -> switch (sm.style().mathStyle()) {
+                case DISPLAY -> toMathML(sm.body());
+                case TEXT -> mstyle(MathNode.StyleLevel.TEXT, toMathML(sm.body()));
+                case SCRIPT -> mstyle(MathNode.StyleLevel.SCRIPT, toMathML(sm.body()));
+                case SCRIPT_SCRIPT -> mstyle(MathNode.StyleLevel.SCRIPT_SCRIPT, toMathML(sm.body()));
+            };
+            // \displaystyle and its kin, \genfrac's style 2 or 3, and the style argument of a
+            // \mathclap-family overlap: the SVG lays the body out at this style (LayoutEngine's
+            // StyleSwitch arm), so the MathML carries it (needs-fix 1795, slice A2).
+            case MathNode.StyleSwitch sw -> mstyle(sw.level(), toMathML(sw.body()));
         };
+    }
+
+    /**
+     * Wraps {@code content} in the {@code <mstyle>} that carries a TeX math style into MathML
+     * (audit cb3b4518 F4, slice A2; needs-fix 1795). The pairs are the table in the MathML
+     * Core 2.1.6 note: display, text, script and scriptscript style are displaystyle and
+     * scriptlevel true and 0, false and 0, false and 1, false and 2. The scriptlevel is
+     * absolute (unsigned), as the SVG's is: LayoutContext.atStyle sets the style outright.
+     * Both attributes are written at every level: displaystyle="false" makes script style
+     * compact in a display host, and scriptlevel="0" keeps a text-style switch inside a
+     * script full size. RenderWorkBudget prices these exact literals (mstyleLength), so a
+     * change here must change the price too.
+     */
+    private static String mstyle(MathNode.StyleLevel level, String content) {
+        String open = switch (level) {
+            case DISPLAY -> "<mstyle displaystyle=\"true\" scriptlevel=\"0\">";
+            case TEXT -> "<mstyle displaystyle=\"false\" scriptlevel=\"0\">";
+            case SCRIPT -> "<mstyle displaystyle=\"false\" scriptlevel=\"1\">";
+            case SCRIPT_SCRIPT -> "<mstyle displaystyle=\"false\" scriptlevel=\"2\">";
+        };
+        return open + content + "</mstyle>";
+    }
+
+    // The three classes of a limit script (audit cb3b4518 F4, slice A2; needs-fix 1795).
+    // PLAIN: certainly not an embellished operator; written as it is anywhere else.
+    // LONE_MO: one <mo> token (an atom written as mo, or an operator name); guarded in place.
+    // OPERATOR: any other element that is, or may be, an embellished operator (a scripted,
+    // wrapped or fenced operator, an extensible arrow, a sized or middle delimiter); the whole
+    // SupSub falls back to msub/msup/msubsup. Plain ints rather than a nested enum: an enum
+    // nested in LatteX would bring its compiler-declared public static values() and
+    // valueOf(String), which RenderSeamWiringCensusTest's nested-type check fails on.
+    private static final int LIMIT_PLAIN = 0;
+    private static final int LIMIT_LONE_MO = 1;
+    private static final int LIMIT_OPERATOR = 2;
+
+    /**
+     * The under/over form of a limit-taking operator name with scripts, or {@code null} when a
+     * script is, or may be, an embellished operator, and the caller writes msub/msup/msubsup
+     * instead (audit cb3b4518 F4, slice A2; needs-fix 1795).
+     *
+     * <p>Both MathML specs stretch an operator that is a direct child of munder, mover or
+     * munderover to the width of the other children (Core 3.4.2.2; MathML 3 3.2.5.8.3), and
+     * MathML 3 takes the accent property of an operator script as the default of accent or
+     * accentunder (3.4.4.2, 3.4.5.2), which draws it full size and close to the base. msub
+     * does neither. So a lone {@code <mo>} script gets {@code stretchy="false"}, and the
+     * wrapper gets {@code accentunder="false"} (lower) or {@code accent="false"} (upper) for
+     * that script only; neither attribute alone stops both. Any other operator script takes
+     * the pre-F4 msub/msup/msubsup form: guarding its core operator in place would mean
+     * editing other arms' output, and is wrong for an extensible arrow, which must still
+     * stretch over its own label.
+     *
+     * <p>The base is guarded too. A name of one code point ({@code \operatorname*{x}}) may be
+     * a stretchy character, and Core gives an inline stretch axis only to an operator whose
+     * text is a single character (3.2.4.1), so that {@code <mo>} gets {@code stretchy="false"}.
+     * Longer names (lim, argmax) are written as before.
+     */
+    private static String limitsMathML(OperatorName on, MathNode sub, MathNode sup) {
+        int lower = limitClass(sub);
+        int upper = limitClass(sup);
+        if (!limitFormFits(lower, upper)) {
+            return null;
+        }
+        String name = on.name();
+        // Count the name the output CARRIES: xmlEscape runs OutputLegality first, which strips
+        // XML-illegal characters (C0 controls, U+FFFE, U+FFFF), so a raw arrow plus a stripped
+        // character is one stretchy character in the output (Lattice, lattex 1825). sanitize is
+        // idempotent and refuses an unpaired surrogate exactly as xmlEscape would.
+        String emitted = com.lattex.parse.OutputLegality.sanitize(name);
+        String o = "<mo movablelimits=\"true\""
+            + (emitted.codePointCount(0, emitted.length()) == 1 ? " stretchy=\"false\"" : "")
+            + ">" + xmlEscape(name) + "</mo>";
+        // On munderover, accent comes before accentunder, the order both specs list them in.
+        String accent = upper == LIMIT_LONE_MO ? " accent=\"false\"" : "";
+        String accentUnder = lower == LIMIT_LONE_MO ? " accentunder=\"false\"" : "";
+        if (sub != null && sup != null) {
+            return "<munderover" + accent + accentUnder + ">" + o
+                + limitScriptMathML(sub, lower) + limitScriptMathML(sup, upper) + "</munderover>";
+        }
+        if (sub != null) {
+            return "<munder" + accentUnder + ">" + o + limitScriptMathML(sub, lower) + "</munder>";
+        }
+        return "<mover" + accent + ">" + o + limitScriptMathML(sup, upper) + "</mover>";
+    }
+
+    /**
+     * Whether limitsMathML writes the under/over form for scripts of these classes; otherwise
+     * it returns {@code null} and the SupSub arm writes msub/msup/msubsup. The one statement of
+     * that choice: mayMoveLimits asks it too, so the two cannot disagree on which SupSub
+     * carries {@code movablelimits="true"}.
+     */
+    private static boolean limitFormFits(int lower, int upper) {
+        return lower != LIMIT_OPERATOR && upper != LIMIT_OPERATOR;
+    }
+
+    /** The class of an absent or present limit script; an absent one is LIMIT_PLAIN. */
+    private static int limitClass(MathNode script) {
+        return script == null ? LIMIT_PLAIN : limitScript(script);
+    }
+
+    /** The class of one limit script: LIMIT_PLAIN, LIMIT_LONE_MO or LIMIT_OPERATOR. */
+    private static int limitScript(MathNode script) {
+        // Single source: an atom is a lone mo exactly when atomMathML writes one.
+        if (script instanceof Atom atom) {
+            return atomMathML(atom).startsWith("<mo") ? LIMIT_LONE_MO : LIMIT_PLAIN;
+        }
+        if (script instanceof OperatorName) {
+            return LIMIT_LONE_MO;
+        }
+        return mayEmbellish(script) ? LIMIT_OPERATOR : LIMIT_PLAIN;
+    }
+
+    /**
+     * A limit script's markup; a lone {@code <mo>} gets {@code stretchy="false"} in its start
+     * tag. That token is {@code <mo>..</mo>} or {@code <mo fence="true">..</mo>} (atomMathML),
+     * or {@code <mo>name</mo>} (an operator name): none carries stretchy already, and no
+     * attribute value holds a '&gt;', so the first '&gt;' ends the start tag (one in the text is
+     * escaped).
+     */
+    private static String limitScriptMathML(MathNode script, int kind) {
+        String m = toMathML(script);
+        if (kind != LIMIT_LONE_MO) {
+            return m;
+        }
+        int gt = m.indexOf('>');
+        return m.substring(0, gt) + " stretchy=\"false\"" + m.substring(gt);
+    }
+
+    /**
+     * Whether a node's MathML may be an embellished operator (MathML Core 3.2.4.1, MathML 3
+     * 3.2.5.7.3): an {@code <mo>}; a scripted element or mfrac whose first child is one; or a
+     * grouping element (mrow, mstyle, mphantom, and menclose, an unknown element that Core
+     * treats as grouping) or mpadded holding one and otherwise only space-like children. An
+     * over-approximation: {@code true} may be wrong, {@code false} never is, and a wrong
+     * {@code true} only costs the msub fallback. Every node kind is spelled out with no
+     * default, so a new kind must choose (the intent of RenderWorkBudget's exhaustive visit).
+     */
+    private static boolean mayEmbellish(MathNode node) {
+        return switch (node) {
+            case Atom atom -> atomMathML(atom).startsWith("<mo");
+            case OperatorName _, MathNode.MiddleDelim _, BigOperator _, MathNode.XArrow _ -> true;
+            case MathNode.SizedDelim sd -> sd.delimCp() != Fenced.NULL_DELIMITER;
+            case MathNode.CdArrow cd -> cd.kind() != MathNode.CdArrowKind.EMPTY;
+            case TextRun _, Spacing _, Radical _, Matrix _, MathNode.BorderMatrix _,
+                 MathNode.Tagged _ -> false;
+            // A scripted element, mfrac, or an accent or stack (munder/mover): by its first child.
+            case SupSub s -> mayEmbellish(s.base());
+            case Fraction f -> mayEmbellish(f.numerator());
+            case Accent a -> mayEmbellish(a.base());
+            case MathNode.Stack st -> mayEmbellish(st.base());
+            // A one-child wrapper (mstyle, mpadded, mphantom, menclose) or no element: its body.
+            case MathNode.Colored c -> mayEmbellish(c.body());
+            case MathNode.ClassOverride co -> mayEmbellish(co.body());
+            case StyledMath sm -> mayEmbellish(sm.body());
+            case MathNode.StyleSwitch sw -> mayEmbellish(sw.body());
+            case MathNode.Lap l -> mayEmbellish(l.body());
+            case Phantom p -> mayEmbellish(p.content());
+            case MathNode.Boxed bx -> mayEmbellish(bx.body());
+            case MathNode.Cancel c -> mayEmbellish(c.body());
+            case MathNode.Negated n -> mayEmbellish(n.body());
+            // An mrow with its fences. With none it is the body's; one fence is an operator,
+            // embellished only beside a space-like body; with two it never is.
+            case Fenced f -> {
+                int fences = (f.hasLeft() ? 1 : 0) + (f.hasRight() ? 1 : 0);
+                if (fences == 0) {
+                    yield mayEmbellish(f.body());
+                }
+                yield fences == 1 && !surelyNotSpaceLike(f.body());
+            }
+            case MathList list -> mayEmbellishRow(list.items());
+        };
+    }
+
+    /**
+     * An mrow is an embellished operator when it holds one and otherwise only space-like
+     * children. An embellished operator is never space-like, so two children that are surely
+     * not space-like rule it out; otherwise it may be one when any child may be.
+     */
+    private static boolean mayEmbellishRow(List<MathNode> items) {
+        if (twoSurelyNotSpaceLike(items)) {
+            return false;
+        }
+        for (MathNode item : items) {
+            if (mayEmbellish(item)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether at least two of a row's children are surely not space-like, which rules the row
+     * out as an embellished operator (it may hold one such child, and only space-like others).
+     * The row rule shared by mayEmbellishRow and mayMoveLimitsRow.
+     */
+    private static boolean twoSurelyNotSpaceLike(List<MathNode> items) {
+        int solid = 0;
+        for (MathNode item : items) {
+            if (surelyNotSpaceLike(item) && ++solid > 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a node's MathML is certainly not space-like (MathML Core 3.2.5.1, MathML 3
+     * 3.2.7.4: an mtext or mspace, or a grouping element or mpadded all of whose children are
+     * space-like). An under-approximation: {@code true} is never wrong. Every node kind is
+     * spelled out with no default.
+     */
+    private static boolean surelyNotSpaceLike(MathNode node) {
+        return switch (node) {
+            case TextRun _, Spacing _ -> false;
+            case MathNode.SizedDelim sd -> sd.delimCp() != Fenced.NULL_DELIMITER;
+            case MathNode.CdArrow cd -> cd.kind() != MathNode.CdArrowKind.EMPTY;
+            case MathList list -> anySurelyNotSpaceLike(list.items());
+            case Fenced f -> f.hasLeft() || f.hasRight() || surelyNotSpaceLike(f.body());
+            case MathNode.Colored c -> surelyNotSpaceLike(c.body());
+            case Phantom p -> surelyNotSpaceLike(p.content());
+            case MathNode.Lap l -> surelyNotSpaceLike(l.body());
+            case MathNode.ClassOverride co -> surelyNotSpaceLike(co.body());
+            case StyledMath sm -> surelyNotSpaceLike(sm.body());
+            case MathNode.StyleSwitch sw -> surelyNotSpaceLike(sw.body());
+            case MathNode.Boxed bx -> surelyNotSpaceLike(bx.body());
+            case MathNode.Negated n -> n.body() instanceof Atom || surelyNotSpaceLike(n.body());
+            case MathNode.Cancel c -> c.kind() == MathNode.CancelKind.CANCELTO
+                || surelyNotSpaceLike(c.body());
+            case Atom _, OperatorName _, MathNode.MiddleDelim _, BigOperator _, MathNode.XArrow _,
+                 SupSub _, Fraction _, Radical _, Accent _, MathNode.Stack _, Matrix _,
+                 MathNode.BorderMatrix _, MathNode.Tagged _ -> true;
+        };
+    }
+
+    /** Whether any of a row's children is surely not space-like. */
+    private static boolean anySurelyNotSpaceLike(List<MathNode> items) {
+        for (MathNode item : items) {
+            if (surelyNotSpaceLike(item)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // The wrapper the Accent arm and stackMathML put around a base that mayMoveLimits.
+    // RenderWorkBudget prices its 18 characters inside those arms' allowance.
+    private static final String LIMIT_SHIELD_OPEN = "<mrow>";
+    private static final String LIMIT_SHIELD_CLOSE = "<mi/></mrow>";
+
+    /**
+     * Whether a node's MathML may be an embellished operator whose core is the
+     * {@code <mo movablelimits="true">} of a limit form: the under/over form limitsMathML
+     * writes for a limit-taking name with scripts, as written or inside wrappers that keep it
+     * an embellished operator (slice A2 F1). The single source of the decision to shield an
+     * accent's or a stack's base.
+     *
+     * <p>Why: in compact (non-display) style both specs lay out a munder, mover or munderover
+     * whose base is "an embellished operator with the movablelimits property" as msub, msup
+     * or msubsup (MathML Core 3.4.2.1; MathML 3 3.4.4.1, 3.4.5.1 and 3.4.6.1, which also
+     * ignore accent then), so the bar, accent, brace or annotation over such a base would move
+     * to a script position beside it. The Accent arm and stackMathML therefore write such a
+     * base as {@code <mrow>BASE<mi/></mrow>}. A grouping element is an embellished operator
+     * only when it holds one and otherwise only space-like children (Core 3.2.4.1; MathML 3
+     * 3.2.5.7.3), and an {@code <mi>} is neither (Core 3.2.5.1; MathML 3 3.2.7.4), so the
+     * wrapper is not one and the rule cannot fire; the limit form inside still stacks or sets
+     * its own limits by the host style. An empty {@code <mrow/>}, an {@code <mspace/>} or an
+     * {@code <mtext>} sibling would not do: each is space-like. The cost, accepted: the
+     * operator's own spacing now sits inside the wrapper, under the bar.
+     *
+     * <p>Scope: only limitsMathML writes {@code movablelimits="true"}. A core that takes
+     * movablelimits from the operator dictionary (the large operators such as the sum) is
+     * not covered here (plan 199402bc), so an Atom and a BigOperator are false; an explicit
+     * limits mode writes {@code movablelimits="false"} anyway. An over-approximation like
+     * mayEmbellish: a wrong {@code true} only costs the wrapper. Every node kind is spelled out
+     * with no default, so a new kind must choose.
+     *
+     * <p>An Accent or a Stack is false: with this decision applied, its own output is never
+     * such an operator (a shielded base is not embellished, and an unshielded one has no such
+     * core). Not recursing into it also keeps nested accents linear.
+     */
+    private static boolean mayMoveLimits(MathNode node) {
+        return switch (node) {
+            // The source: the SupSub arm's limit form, by limitsMathML's own choice. Any other
+            // SupSub is msub/msup/msubsup, a scripted element: by its base, whose core it shares.
+            case SupSub s -> (s.base() instanceof OperatorName on && on.takesLimits()
+                    && limitFormFits(limitClass(s.sub()), limitClass(s.sup())))
+                || mayMoveLimits(s.base());
+            // mfrac: an embellished operator by its first child.
+            case Fraction f -> mayMoveLimits(f.numerator());
+            // No movablelimits="true" core: a token (an operator name without scripts writes
+            // <mo>name</mo>), a large operator (dictionary movablelimits, out of scope), an arrow
+            // or a delimiter, or an element that is never an embellished operator.
+            case Atom _, OperatorName _, BigOperator _, MathNode.MiddleDelim _,
+                 MathNode.SizedDelim _, MathNode.XArrow _, MathNode.CdArrow _, TextRun _,
+                 Spacing _, Radical _, Matrix _, MathNode.BorderMatrix _,
+                 MathNode.Tagged _ -> false;
+            // Shielded by this same decision (see above).
+            case Accent _, MathNode.Stack _ -> false;
+            // A one-child wrapper (mstyle, mpadded, mphantom, menclose, the msup of a
+            // cancelto) or no element at all: its body.
+            case MathNode.Colored c -> mayMoveLimits(c.body());
+            case MathNode.ClassOverride co -> mayMoveLimits(co.body());
+            case StyledMath sm -> mayMoveLimits(sm.body());
+            case MathNode.StyleSwitch sw -> mayMoveLimits(sw.body());
+            case MathNode.Lap l -> mayMoveLimits(l.body());
+            case Phantom p -> mayMoveLimits(p.content());
+            case MathNode.Boxed bx -> mayMoveLimits(bx.body());
+            case MathNode.Cancel c -> mayMoveLimits(c.body());
+            case MathNode.Negated n -> mayMoveLimits(n.body());
+            // An mrow. A fence is an operator beside the body, so with one the row's core is
+            // the fence or there is none; with none it is the body's.
+            case Fenced f -> !f.hasLeft() && !f.hasRight() && mayMoveLimits(f.body());
+            case MathList list -> mayMoveLimitsRow(list.items());
+        };
+    }
+
+    /**
+     * An mrow may be such an operator when it may hold one and otherwise only space-like
+     * children: mayEmbellishRow's rule, with mayMoveLimits for the one child.
+     */
+    private static boolean mayMoveLimitsRow(List<MathNode> items) {
+        if (twoSurelyNotSpaceLike(items)) {
+            return false;
+        }
+        for (MathNode item : items) {
+            if (mayMoveLimits(item)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** An {@code <mo>} for a code point (operator/relation/punctuation). */
@@ -1429,6 +2364,40 @@ public final class LatteX {
 
     private static String mo(int codePoint) {
         return "<mo>" + xmlEscape(Character.toString(codePoint)) + "</mo>";
+    }
+
+    /** U+00A0 NO-BREAK SPACE: written where an edge space of a text run must survive. */
+    private static final String NO_BREAK_SPACE = Character.toString(0x00A0);
+
+    /**
+     * The {@code <mtext>} for a text run (audit cb3b4518 F8). MathML trims the whitespace at
+     * both edges of a token element, so an edge space the run keeps ({@code x\\text{ if }y})
+     * would vanish; each space of the leading and of the trailing run of spaces is written as
+     * U+00A0 NO-BREAK SPACE, which is not trimmed. Interior spaces are left alone. The edge
+     * test runs on the escaped text, so a character the legality pass strips cannot hide an
+     * edge space, and escaping never adds or removes a space. A non-roman {@link
+     * MathNode.TextStyle} rides as {@code mathvariant}; roman is the mtext default and adds
+     * nothing.
+     */
+    private static String textRunMathML(String text, MathNode.TextStyle style) {
+        String variant = switch (style) {
+            case ROMAN -> "";
+            case BOLD -> " mathvariant=\"bold\"";
+            case ITALIC -> " mathvariant=\"italic\"";
+            case MONO -> " mathvariant=\"monospace\"";
+        };
+        String escaped = xmlEscape(text);
+        int start = 0;
+        while (start < escaped.length() && escaped.charAt(start) == ' ') {
+            start++;
+        }
+        int end = escaped.length();
+        while (end > start && escaped.charAt(end - 1) == ' ') {
+            end--;
+        }
+        return "<mtext" + variant + ">" + NO_BREAK_SPACE.repeat(start)
+            + escaped.substring(start, end) + NO_BREAK_SPACE.repeat(escaped.length() - end)
+            + "</mtext>";
     }
 
     /** A stretchy fence {@code <mo>} for a delimiter code point. */
@@ -1648,19 +2617,27 @@ public final class LatteX {
      */
     private static String stackMathML(MathNode.Stack st) {
         String base = toMathML(st.base());
+        // A base that may be a limit form is written <mrow>BASE<mi/></mrow> (mayMoveLimits;
+        // slice A2 F1). Only the base: a shielded brace is not an embellished operator, so its
+        // label's munder or mover needs nothing.
+        boolean shield = mayMoveLimits(st.base());
+        String open = shield ? LIMIT_SHIELD_OPEN : "";
+        String close = shield ? LIMIT_SHIELD_CLOSE : "";
         return switch (st.kind()) {
             case UNDERBRACE -> {
-                String braced = "<munder>" + base + "<mo>&#9183;</mo></munder>";
+                String braced = "<munder>" + open + base + close + "<mo>&#9183;</mo></munder>";
                 yield st.below() == null ? braced
                     : "<munder>" + braced + toMathML(st.below()) + "</munder>";
             }
             case OVERBRACE -> {
-                String braced = "<mover>" + base + "<mo>&#9182;</mo></mover>";
+                String braced = "<mover>" + open + base + close + "<mo>&#9182;</mo></mover>";
                 yield st.above() == null ? braced
                     : "<mover>" + braced + toMathML(st.above()) + "</mover>";
             }
-            case STACKREL, OVERSET -> "<mover>" + base + toMathML(st.above()) + "</mover>";
-            case UNDERSET -> "<munder>" + base + toMathML(st.below()) + "</munder>";
+            case STACKREL, OVERSET -> "<mover>" + open + base + close + toMathML(st.above())
+                + "</mover>";
+            case UNDERSET -> "<munder>" + open + base + close + toMathML(st.below())
+                + "</munder>";
         };
     }
 
@@ -1672,7 +2649,8 @@ public final class LatteX {
     /**
      * XML-escapes text content / attribute values for MathML output. The shared
      * {@link com.lattex.parse.OutputLegality} policy runs FIRST (plan cfd12523):
-     * illegal C0 controls are stripped and an unpaired surrogate fails loud, so the
+     * characters outside the XML 1.0 Char production (C0 controls, U+FFFE, U+FFFF)
+     * are stripped and an unpaired surrogate fails loud, so the
      * serialized MathML is legal XML 1.0 — a raw NUL can no longer leak (LTX-06).
      * The four-metachar escaping then happens exactly once, here.
      */
@@ -1695,8 +2673,9 @@ public final class LatteX {
     /**
      * HTML-attribute-escapes a container attribute value (aria-label / data-lx-*).
      * The shared {@link com.lattex.parse.OutputLegality} policy runs FIRST (plan
-     * cfd12523): illegal C0 controls are stripped and an unpaired surrogate fails
-     * loud, so a semantic value stored RAW is made legal+safe at this single
+     * cfd12523): characters outside the XML 1.0 Char production (C0 controls,
+     * U+FFFE, U+FFFF) are stripped and an unpaired surrogate fails loud, so a
+     * semantic value stored RAW is made legal+safe at this single
      * boundary. Escapes the same metachar set the parser used to pre-escape
      * ({@code & < > " '}), so clean values stamp byte-identically to before.
      */

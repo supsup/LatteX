@@ -46,6 +46,33 @@ class RenderOptionsTest {
         assertNotEquals(armed, armed.withCopySource(false));
     }
 
+    @Test
+    void strictGlyphsKeepsTheEightArgumentDescriptorAndNeverEnablesCopy() {
+        for (boolean strict : new boolean[]{false, true}) {
+            RenderOptions previous = new RenderOptions(1, Color.CURRENT, MathStyle.DISPLAY,
+                java.util.Map.of(), false, false, false, strict);
+            assertEquals(strict, previous.strictGlyphs());
+            assertFalse(previous.copySource());
+            assertEquals(previous, RenderOptions.defaults().withStrictGlyphs(strict));
+            for (boolean copy : new boolean[]{false, true}) {
+                RenderOptions options = new RenderOptions(1, Color.CURRENT, MathStyle.DISPLAY,
+                    java.util.Map.of(), false, false, false, strict, copy);
+                assertEquals(options, previous.withCopySource(copy));
+                assertEquals(options, RenderOptions.defaults().withCopySource(copy).withStrictGlyphs(strict));
+                assertEquals(options, options.withCopySource(!copy).withCopySource(copy));
+                assertEquals(options, options.withStrictGlyphs(!strict).withStrictGlyphs(strict));
+                for (RenderOptions updated : java.util.List.of(
+                        options.withScale(1.5), options.withColor(Color.BLACK),
+                        options.withMathStyle(MathStyle.SCRIPT), options.withMacros(java.util.Map.of("n", "2")),
+                        options.withInteractiveExpansion(true), options.withFluid(true),
+                        options.withRenderedErrors(true), options.inline(), options.display())) {
+                    assertEquals(strict, updated.strictGlyphs());
+                    assertEquals(copy, updated.copySource());
+                }
+            }
+        }
+    }
+
     // ---- macros (L8): validation, defensive copy, compatibility ----
 
     @org.junit.jupiter.api.Test

@@ -54,13 +54,20 @@ import java.util.regex.Pattern;
  *                  empty-SVG result. This flag is not part of the author-controlled
  *                  {@code \lx} option language and never changes throwing
  *                  {@link LatteX#render(String, RenderOptions)}.
- * @param copySource host-only exact authored-source capability, off in every
- *                   older constructor; participates in record identity/reflection
+ * @param strictGlyphs the HOST opt-in that turns a character the font has no glyph for
+ *                  into a failure (plan 14579fe4, lattex project). Default {@code false}:
+ *                  plan a1866884 stands, the formula renders with the missing-glyph box and
+ *                  says so (the aria-label mark and the diagnostic detail). {@code true}:
+ *                  {@link LatteX#render(String, RenderOptions)} throws and
+ *                  {@link LatteX#renderWithDiagnostics(String, RenderOptions)} returns
+ *                  {@code UNSUPPORTED_CONSTRUCT} naming the code points.
+ * @param copySource whether the host exposes the exact authored input for copying.
+ *                   All previous constructor signatures leave it off.
  */
 public record RenderOptions(double scale, Color color, MathStyle mathStyle,
                             java.util.Map<String, String> macros,
                             boolean interactiveExpansion, boolean fluid,
-                            boolean renderErrors, boolean copySource) {
+                            boolean renderErrors, boolean strictGlyphs, boolean copySource) {
 
     /** Lower clamp for {@link #scale()} — below this glyphs collapse to nothing. */
     public static final double MIN_SCALE = 0.1;
@@ -98,6 +105,22 @@ public record RenderOptions(double scale, Color color, MathStyle mathStyle,
         this(scale, color, mathStyle, macros, interactiveExpansion, false, false);
     }
 
+    /** Existing eight-argument callers select strict glyphs only. */
+    public RenderOptions(double scale, Color color, MathStyle mathStyle,
+                         java.util.Map<String, String> macros,
+                         boolean interactiveExpansion, boolean fluid, boolean renderErrors,
+                         boolean strictGlyphs) {
+        this(scale, color, mathStyle, macros, interactiveExpansion, fluid, renderErrors,
+            strictGlyphs, false);
+    }
+
+    /** Seven-arg compatibility constructor: pre-strictGlyphs shape, glyphs lenient (plan a1866884). */
+    public RenderOptions(double scale, Color color, MathStyle mathStyle,
+                         java.util.Map<String, String> macros,
+                         boolean interactiveExpansion, boolean fluid, boolean renderErrors) {
+        this(scale, color, mathStyle, macros, interactiveExpansion, fluid, renderErrors, false);
+    }
+
     /** Six-arg compatibility constructor: pre-rendered-error shape, card disabled. */
     public RenderOptions(double scale, Color color, MathStyle mathStyle,
                          java.util.Map<String, String> macros,
@@ -105,35 +128,28 @@ public record RenderOptions(double scale, Color color, MathStyle mathStyle,
         this(scale, color, mathStyle, macros, interactiveExpansion, fluid, false);
     }
 
-    /** Seven-arg compatibility constructor: authored-source exposure remains off. */
-    public RenderOptions(double scale, Color color, MathStyle mathStyle,
-                         java.util.Map<String, String> macros,
-                         boolean interactiveExpansion, boolean fluid, boolean renderErrors) {
-        this(scale, color, mathStyle, macros, interactiveExpansion, fluid, renderErrors, false);
-    }
-
-    /** The default options: authored-source exposure is off, as in all older constructors. */
+    /** The default options: {@code scale=1.0}, {@link Color#CURRENT}, display style, expansion off, fixed-size. */
     public static RenderOptions defaults() {
         return new RenderOptions(1.0, Color.CURRENT, MathStyle.DISPLAY,
-            java.util.Map.of(), false, false, false);
+            java.util.Map.of(), false, false, false, false);
     }
 
     /** A copy with a different scale (must be in {@code [MIN_SCALE, MAX_SCALE]}). */
     public RenderOptions withScale(double newScale) {
         return new RenderOptions(newScale, color, mathStyle, macros,
-            interactiveExpansion, fluid, renderErrors, copySource);
+            interactiveExpansion, fluid, renderErrors, strictGlyphs, copySource);
     }
 
     /** A copy with a different color. */
     public RenderOptions withColor(Color newColor) {
         return new RenderOptions(scale, newColor, mathStyle, macros,
-            interactiveExpansion, fluid, renderErrors, copySource);
+            interactiveExpansion, fluid, renderErrors, strictGlyphs, copySource);
     }
 
     /** A copy with a different math style. */
     public RenderOptions withMathStyle(MathStyle newStyle) {
         return new RenderOptions(scale, color, newStyle, macros,
-            interactiveExpansion, fluid, renderErrors, copySource);
+            interactiveExpansion, fluid, renderErrors, strictGlyphs, copySource);
     }
 
     /**
@@ -143,7 +159,7 @@ public record RenderOptions(double scale, Color color, MathStyle mathStyle,
      */
     public RenderOptions withMacros(java.util.Map<String, String> newMacros) {
         return new RenderOptions(scale, color, mathStyle, newMacros,
-            interactiveExpansion, fluid, renderErrors, copySource);
+            interactiveExpansion, fluid, renderErrors, strictGlyphs, copySource);
     }
 
     /**
@@ -155,7 +171,7 @@ public record RenderOptions(double scale, Color color, MathStyle mathStyle,
      */
     public RenderOptions withInteractiveExpansion(boolean enabled) {
         return new RenderOptions(scale, color, mathStyle, macros,
-            enabled, fluid, renderErrors, copySource);
+            enabled, fluid, renderErrors, strictGlyphs, copySource);
     }
 
     /**
@@ -173,7 +189,7 @@ public record RenderOptions(double scale, Color color, MathStyle mathStyle,
      */
     public RenderOptions withFluid(boolean enabled) {
         return new RenderOptions(scale, color, mathStyle, macros,
-            interactiveExpansion, enabled, renderErrors, copySource);
+            interactiveExpansion, enabled, renderErrors, strictGlyphs, copySource);
     }
 
     /**
@@ -183,13 +199,23 @@ public record RenderOptions(double scale, Color color, MathStyle mathStyle,
      */
     public RenderOptions withRenderedErrors(boolean enabled) {
         return new RenderOptions(scale, color, mathStyle, macros,
-            interactiveExpansion, fluid, enabled, copySource);
+            interactiveExpansion, fluid, enabled, strictGlyphs, copySource);
     }
 
-    /** A copy with the host-only exact authored-source capability enabled or disabled. */
+    /**
+     * A copy with strict glyphs on or off (default off). With it on, a character the
+     * bundled font has no glyph for fails the render instead of drawing the missing-glyph
+     * box (plan 14579fe4, lattex project); with it off, plan a1866884 stands.
+     */
+    public RenderOptions withStrictGlyphs(boolean enabled) {
+        return new RenderOptions(scale, color, mathStyle, macros,
+            interactiveExpansion, fluid, renderErrors, enabled, copySource);
+    }
+
+    /** Enable or disable copying the exact source independently of glyph handling. */
     public RenderOptions withCopySource(boolean enabled) {
         return new RenderOptions(scale, color, mathStyle, macros,
-            interactiveExpansion, fluid, renderErrors, enabled);
+            interactiveExpansion, fluid, renderErrors, strictGlyphs, enabled);
     }
 
     /**

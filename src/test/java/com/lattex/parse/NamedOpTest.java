@@ -41,6 +41,25 @@ class NamedOpTest {
     }
 
     @Test
+    void theNamesPlainTexDefinesWithNolimitsSetScriptsBeside() {
+        // RED on 2a07ef4d: these five were in the limit-taking list. plain.tex defines each
+        // as \mathop{\rm ...}\nolimits, like \sin; \det, \gcd and \Pr have no \nolimits.
+        for (String name : java.util.List.of("arg", "deg", "dim", "hom", "ker")) {
+            OperatorName op =
+                assertInstanceOf(OperatorName.class, MathParser.parse("\\" + name));
+            assertFalse(op.takesLimits(), "\\" + name + " is \\nolimits in plain TeX");
+        }
+        for (String name : java.util.List.of("det", "gcd", "Pr")) {
+            OperatorName op =
+                assertInstanceOf(OperatorName.class, MathParser.parse("\\" + name));
+            assertTrue(op.takesLimits(), "\\" + name + " takes limits in plain TeX");
+        }
+        // The SVG reads the same flag: display-style \dim_K V lays out exactly like the
+        // \operatorname{dim} form, which never takes limits.
+        assertEquals(LatteX.render("\\operatorname{dim}_K V"), LatteX.render("\\dim_K V"));
+    }
+
+    @Test
     void compoundNamesRenderWithWordBreak() {
         OperatorName liminf =
             assertInstanceOf(OperatorName.class, MathParser.parse("\\liminf"));

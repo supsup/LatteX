@@ -19,6 +19,33 @@ class CopySourceRenderTest {
     private static final Pattern CARRIER = Pattern.compile(" data-lx-source=\"([A-Za-z0-9_-]*)\"");
 
     @Test
+    void strictMissingGlyphsAndHostCopyAreIndependentEvenWithAnAuthoredStyle() {
+        // U+2717 is the unsupported ballot X from MissingGlyphMarkTest.
+        for (boolean strict : List.of(false, true)) {
+            for (boolean copy : List.of(false, true)) {
+                RenderOptions opts = OFF.withStrictGlyphs(strict).withCopySource(copy);
+                var inline = LatteX.tryRenderInlineMath("x", opts).orElseThrow();
+                var display = LatteX.tryRenderMath("x", opts).orElseThrow();
+                assertEquals(copy, inline.containerAttrs().containsKey("data-lx-source"));
+                assertEquals(copy, display.containerAttrs().containsKey("data-lx-source"));
+                for (String source : List.of("\u2717", "\\lx[style.scale=lg]{\u2717}")) {
+                    var missingInline = LatteX.tryRenderInlineMath(source, opts);
+                    var missingDisplay = LatteX.tryRenderMath(source, opts);
+                    assertEquals(strict, missingInline.isEmpty());
+                    assertEquals(strict, missingDisplay.isEmpty());
+                    if (strict) {
+                        assertThrows(MathSyntaxException.class, () -> LatteX.renderStyledHtml(source, opts));
+                    } else {
+                        assertEquals(copy, missingInline.orElseThrow().containerAttrs().containsKey("data-lx-source"));
+                        assertEquals(copy, missingDisplay.orElseThrow().containerAttrs().containsKey("data-lx-source"));
+                        assertEquals(copy, CARRIER.matcher(LatteX.renderStyledHtml(source, opts)).find());
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     void emptyOriginalKeepsRenderLegalityButOmitsTheCopyAffordance() {
         var oldDisplay = LatteX.tryRenderMath("", OFF);
         var newDisplay = LatteX.tryRenderMath("", ON);
