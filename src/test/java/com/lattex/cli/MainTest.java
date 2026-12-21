@@ -67,6 +67,9 @@ final class MainTest {
         Result r = invoke("--help");
         assertEquals(0, r.code());
         assertTrue(r.out().contains("USAGE"), "help should show usage");
+        // A backslash-f in the printf format would turn the fraction into a form feed.
+        assertTrue(r.out().contains("printf '%s\\n' 'x^2' '\\frac{a}{b}' | lattex --batch"));
+        assertTrue(r.out().contains("printf '%s\\0' 'x^2' '\\frac{a}{b}' | lattex --batch -0"));
     }
 
     @Test
