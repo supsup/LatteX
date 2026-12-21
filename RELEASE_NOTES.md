@@ -6,7 +6,10 @@ LatteX turns LaTeX math into clean, self-contained **SVG** — pure Java, zero d
 
 ## Unreleased
 
-_Nothing yet._
+- The CLI now requires `--batch` with `-0` or `--null`. A missing `--batch`
+  exits with status 2 before reading stdin or writing a file. Previously the
+  CLI silently ignored the delimiter flag. The help examples now preserve
+  LaTeX backslashes when piping expressions through `printf`.
 
 ---
 

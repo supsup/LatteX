@@ -109,8 +109,8 @@ public final class Main {
                                   it runs until stdin closes, and closing the pipe
                                   or killing the process ends it at any point.
                                   Amortizes startup/spawn cost.
-            -0, --null            In --batch, split stdin on NUL instead of
-                                  newlines (for expressions containing newlines).
+            -0, --null            Split stdin on NUL instead of newlines for
+                                  multiline expressions. Requires --batch.
             --inline              Render in INLINE (text) style — smaller fractions
                                   and scripts, big-operator limits set to the side —
                                   for math that sits on a line of prose. The default
@@ -142,9 +142,10 @@ public final class Main {
         EXAMPLES:
             lattex '\\frac{a}{b}'
             lattex 'x^2 + y^2 = z^2' -o pythagoras.svg
-            printf '\\sqrt{2}' | lattex
+            printf '%%s\\n' '\\sqrt{2}' | lattex
             lattex --inline '\\frac{a}{b}'                  # text-size, sits on a line
-            printf 'x^2\\n\\frac a b\\n' | lattex --batch   # 2 NUL-delimited SVGs
+            printf '%%s\\n' 'x^2' '\\frac{a}{b}' | lattex --batch
+            printf '%%s\\0' 'x^2' '\\frac{a}{b}' | lattex --batch -0
 
         EXIT STATUS:
             0  success
@@ -300,6 +301,11 @@ public final class Main {
                 expr.append(arg);
                 sawExpr = true;
             }
+        }
+
+        if (nullDelim && !batch) {
+            err.println("lattex: error: -0/--null requires --batch");
+            return 2;
         }
 
         // Fold the render flags into a single validated options object; --inline is
