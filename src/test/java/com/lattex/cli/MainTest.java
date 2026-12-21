@@ -359,6 +359,41 @@ final class MainTest {
     }
 
     @Test
+    void nullDelimiterRequiresBatchBeforeReadingStdin() {
+        InputStream unread = new InputStream() {
+            @Override public int read() { throw new AssertionError("unexpected read"); }
+            @Override public void close() { throw new AssertionError("unexpected close"); }
+        };
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        int code = Main.run(new String[] {"--null"}, unread,
+            new PrintStream(out, true, StandardCharsets.UTF_8),
+            new PrintStream(err, true, StandardCharsets.UTF_8));
+        assertEquals(2, code);
+        assertEquals(0, out.size());
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("--null requires --batch"));
+    }
+
+    @Test
+    void shortNullDelimiterCannotOverwriteSingleOutput(@TempDir Path dir) throws IOException {
+        Path target = Files.writeString(dir.resolve("previous.svg"), "keep me");
+        Result r = invoke("x^2", "-o", target.toString(), "-0");
+        assertEquals("keep me", Files.readString(target));
+        assertEquals(2, r.code());
+        assertTrue(r.out().isEmpty());
+        assertTrue(r.err().contains("--null requires --batch"));
+    }
+
+    @Test
+    void delimiterCanPrecedeBatchAndOptionTerminatorKeepsNegativeZeroLiteral() {
+        String input = "x^2\0\\frac{a}{b}\0";
+        Result batch = invokeStdin(input, "-0", "--batch");
+        assertEquals(0, batch.code(), batch.err());
+        assertEquals(invokeStdin(input, "--batch", "--null"), batch);
+        assertEquals(com.lattex.api.LatteX.render("-0") + System.lineSeparator(), invoke("--", "-0").out());
+    }
+
+    @Test
     void batchRejectsOutputFile(@TempDir Path dir) {
         Result r = invokeStdin("x^2\n", "--batch", "-o", dir.resolve("x.svg").toString());
         assertEquals(2, r.code());
