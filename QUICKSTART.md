@@ -563,7 +563,7 @@ stdout (or a file), so any language can shell out:
 
 ```bash
 lattex "\frac{a}{b}" > fraction.svg     # expression as an argument
-echo '\frac{a}{b}' | lattex             # …or piped on stdin
+printf '%s\n' '\frac{a}{b}' | lattex    # …or piped on stdin
 lattex "x^2 + y^2 = z^2" -o pythagoras.svg
 lattex --help
 ```

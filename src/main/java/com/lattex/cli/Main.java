@@ -17,9 +17,9 @@ import java.nio.file.Path;
  *
  * <p>Usage:
  * <pre>{@code
- *   lattex '\frac{a}{b}'          # expression from argv
- *   echo '\frac{a}{b}' | lattex   # expression from stdin
- *   lattex -o out.svg 'x^2'       # write to a file
+ *   lattex '\frac{a}{b}'                   # expression from argv
+ *   printf '%s\n' '\frac{a}{b}' | lattex   # expression from stdin
+ *   lattex -o out.svg 'x^2'                # write to a file
  * }</pre>
  *
  * <p>The binary shells out to nothing and reimplements no rendering: it delegates
@@ -62,7 +62,7 @@ public final class Main {
 
         USAGE:
             lattex [OPTIONS] [EXPRESSION]
-            echo EXPRESSION | lattex [OPTIONS]
+            printf '%%s\\n' 'EXPRESSION' | lattex [OPTIONS]
 
         The math EXPRESSION is taken from the (space-joined) positional
         arguments, or — when none are given — read from standard input.
