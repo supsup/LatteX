@@ -1689,10 +1689,12 @@ public final class LatteX {
             case MathNode.Stack st -> {
                 String base = describe(st.base());
                 yield switch (st.kind()) {
-                    case UNDERBRACE -> st.below() == null ? base + " under a brace"
-                        : base + " under a brace, labelled " + describe(st.below());
-                    case OVERBRACE -> st.above() == null ? base + " under an overbrace"
-                        : base + " with an overbrace labelled " + describe(st.above());
+                    case UNDERBRACE -> (st.below() == null ? base + " under a brace"
+                        : base + " under a brace, labelled " + describe(st.below()))
+                        + (st.above() == null ? "" : ", with " + describe(st.above()) + " above");
+                    case OVERBRACE -> (st.above() == null ? base + " under an overbrace"
+                        : base + " with an overbrace labelled " + describe(st.above()))
+                        + (st.below() == null ? "" : ", with " + describe(st.below()) + " below");
                     case STACKREL, OVERSET -> describe(st.above()) + " over " + base;
                     case UNDERSET -> base + " under " + describe(st.below());
                 };
@@ -2567,13 +2569,18 @@ public final class LatteX {
         return switch (st.kind()) {
             case UNDERBRACE -> {
                 String braced = "<munder>" + open + base + close + "<mo>&#9183;</mo></munder>";
-                yield st.below() == null ? braced
+                String labelled = st.below() == null ? braced
                     : "<munder>" + braced + toMathML(st.below()) + "</munder>";
+                // The far-side script goes around the labelled brace, so the label stays on the brace.
+                yield st.above() == null ? labelled
+                    : "<mover>" + labelled + toMathML(st.above()) + "</mover>";
             }
             case OVERBRACE -> {
                 String braced = "<mover>" + open + base + close + "<mo>&#9182;</mo></mover>";
-                yield st.above() == null ? braced
+                String labelled = st.above() == null ? braced
                     : "<mover>" + braced + toMathML(st.above()) + "</mover>";
+                yield st.below() == null ? labelled
+                    : "<munder>" + labelled + toMathML(st.below()) + "</munder>";
             }
             case STACKREL, OVERSET -> "<mover>" + open + base + close + toMathML(st.above())
                 + "</mover>";

@@ -86,3 +86,12 @@ below are kept verbatim as their branches wrote them.
   nothing, and an `\lx` wrapper with a non-display math style is charged the same 54. The
   limit forms fit inside the allowance a scripted node already had. SVG output and the SVG
   budget are unchanged.
+
+
+### confluence/lattex-prime-followups
+
+- **A brace keeps the script on its far side** (plan 50ca222a, item 3). `\underbrace{x}^{a}` and
+  `\overbrace{x}_{b}` were accepted, and the script was then missing from the drawing, the
+  accessible description and the MathML. It is now drawn above the base of an underbrace, or
+  below the base of an overbrace, as TeX sets it, and both texts name it. A brace with no
+  script, or with only its usual label, is unchanged.

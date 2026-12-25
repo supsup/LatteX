@@ -132,6 +132,27 @@ class StackLayoutTest {
             "a brace/label glyph is placed above the base");
     }
 
+    /// Plan 50ca222a item 3: the script on the side without the brace is drawn, on its own side, and what was
+    /// already drawn does not move vertically.
+    @Test
+    void aBraceDrawsTheScriptOnItsFarSide() {
+        Layout under = layout("\\underbrace{ab}_{n}");
+        Layout underBoth = layout("\\underbrace{ab}_{n}^{k}");
+        assertEquals(under.glyphs().size() + 1, underBoth.glyphs().size(), "exactly the k is added");
+        assertTrue(underBoth.minY() < under.minY() - 5.0, "k sits above the base");
+        assertEquals(under.maxY(), underBoth.maxY(), 1e-9, "the brace and n stay where they were");
+        assertTrue(under.glyphs().stream().noneMatch(g -> g.baselineY() < -5.0), "control: nothing above before");
+        assertTrue(underBoth.glyphs().stream().anyMatch(g -> g.baselineY() < -5.0));
+
+        Layout over = layout("\\overbrace{ab}^{n}");
+        Layout overBoth = layout("\\overbrace{ab}^{n}_{k}");
+        assertEquals(over.glyphs().size() + 1, overBoth.glyphs().size(), "exactly the k is added");
+        assertTrue(overBoth.maxY() > over.maxY() + 5.0, "k sits below the base");
+        assertEquals(over.minY(), overBoth.minY(), 1e-9, "the brace and n stay where they were");
+        assertTrue(over.glyphs().stream().noneMatch(g -> g.baselineY() > 5.0), "control: nothing below before");
+        assertTrue(overBoth.glyphs().stream().anyMatch(g -> g.baselineY() > 5.0));
+    }
+
     @Test
     void wideUnderbraceStretchesTheBraceToTheBase() {
         // A wide base yields a wider brace than a narrow one — the brace tracks the

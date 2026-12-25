@@ -368,6 +368,30 @@ class MathMLTest {
         assertTrue(bare.contains("<mo>&#9183;</mo></munder>"), bare);
     }
 
+    /// Plan 50ca222a item 3: a superscript on an underbrace and a subscript on an overbrace were parsed and
+    /// then dropped from the drawing, the description and the MathML.
+    @Test
+    void aBraceKeepsTheScriptOnItsFarSide() {
+        String brace = "<munder><mi>x</mi><mo>&#9183;</mo></munder>";
+        String over = "<mover><mi>x</mi><mo>&#9182;</mo></mover>";
+        String[][] cases = {
+            {"\\underbrace{x}^{a}", "<mover>" + brace + "<mi>a</mi></mover>", "x under a brace, with a above"},
+            {"\\underbrace{x}_{b}^{a}", "<mover><munder>" + brace + "<mi>b</mi></munder><mi>a</mi></mover>",
+                "x under a brace, labelled b, with a above"},
+            {"\\overbrace{x}_{b}", "<munder>" + over + "<mi>b</mi></munder>",
+                "x under an overbrace, with b below"},
+            {"\\overbrace{x}^{a}_{b}", "<munder><mover>" + over + "<mi>a</mi></mover><mi>b</mi></munder>",
+                "x with an overbrace labelled a, with b below"},
+        };
+        for (String[] c : cases) {
+            String mathml = LatteX.toMathML(c[0]);
+            assertTrue(mathml.contains(c[1]), c[0] + " -> " + mathml);
+            assertWellFormed(mathml);
+            String svg = LatteX.render(c[0]);
+            assertTrue(svg.contains("aria-label=\"" + c[2] + "\""), c[0] + " -> " + svg);
+        }
+    }
+
     @Test
     void cancelFamilyMapsToMencloseStrikesAndCanceltoUsesTheArrowNotation() {
         // Plain strikes carry the diagonal-strike notations.

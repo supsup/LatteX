@@ -177,8 +177,8 @@ public final class RenderWorkBudget {
             // The Accent and Stack arms write a base that may be a limit form inside
             // <mrow>..<mi/></mrow> (LatteX.mayMoveLimits, slice A2 F1): 18 characters, written
             // by the arm at this node's depth. An accent then writes at most 64 (36 of munder
-            // tags, 10 of <mo> and its one-unit glyph, 18) and a labelled brace at most 68
-            // (50 + 18), inside this allowance.
+            // tags, 10 of <mo> and its one-unit glyph, 18) and a brace with a script on
+            // each side at most 83 (65 + 18), inside this allowance.
             default -> 256;
         };
     }
