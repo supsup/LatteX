@@ -546,12 +546,18 @@ class MathMLTokenTableTest {
                 cases.add(new Case(row, row.latex(), row.first()));
             } else {
                 for (int digit = 0; digit <= row.last() - row.first(); digit++) {
-                    cases.add(new Case(row, String.format(row.latex(), digit),
+                    cases.add(new Case(row, withDigit(row.latex(), digit),
                         row.first() + digit));
                 }
             }
         }
         return cases;
+    }
+
+    /// The input of one digit of a digit row. Not String.format: its %d writes the digits of the
+    /// machine's locale, and with other digits than ASCII the font command would leave them alone.
+    private static String withDigit(String latex, int digit) {
+        return latex.replace("%d", Integer.toString(digit));
     }
 
     private static long count(Rule rule) {
