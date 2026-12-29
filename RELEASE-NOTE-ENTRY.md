@@ -95,3 +95,32 @@ below are kept verbatim as their branches wrote them.
   accessible description and the MathML. It is now drawn above the base of an underbrace, or
   below the base of an overbrace, as TeX sets it, and both texts name it. A brace with no
   script, or with only its usual label, is unchanged.
+
+
+### confluence/lattex-mathml-a3
+
+- **MathML: ordinary symbols get the right token element** (audit cb3b4518 F9(b), slice A3).
+  An ordinary symbol that is not a letter or an ASCII digit was always written `<mo>`, so a
+  MathML renderer spaced and stretched it as an operator: `\infty` and `\emptyset` got 5/18 em
+  on each side, a decimal point and `\%` got operator spacing, the bars of `|x|` typed bare
+  could stretch, and a `\_` under a sum stretched to the width of the other limit. For a fixed,
+  reviewed list of 82 characters the MathML is now:
+  - `<mi>` for 33 symbols the MathML Core operator dictionary does not know: `\infty`,
+    `\emptyset`, `\wp`, `\top`, `\bot`, `\triangle`, `\square`, the card suits, `\flat`,
+    `\natural`, `\sharp`, `\mho`, `\vdots`, `\ddots`, `#`, `$` and the rest of that list, and
+    the italic and bold `\nabla` and `\partial`;
+  - `<mn>` for the digits of `\mathbb`, `\mathbf`, `\mathsf` and `\mathtt` (and `\bf`, `\sf`,
+    `\tt`, `\boldsymbol`, `\bm`);
+  - `<mo lspace="0" rspace="0">` for `\partial`, `\surd`, `%`, `.`, `?` and `@`;
+  - `<mo stretchy="false">` for `\|`, `\Vert` and `\_`;
+  - `<mo lspace="0" rspace="0" stretchy="false">` for `\vert` and a bare `|`.
+  Under a limit-taking name, an `<mi>` or `<mn>` limit is now a plain script: `\lim_\infty`
+  no longer writes `accentunder="false"` and `stretchy="false"` for it. Unchanged: letters,
+  ASCII digits, every relation, binary operator, fence and large operator (`\perp`, `\lvert`,
+  `\left|`, `\mid`), the colon, twenty symbols the dictionary already gives zero spacing
+  (`\forall`, `\exists`, `\nabla`, `\neg`, `\angle`, `\prime`, `!`, `/` and others), and
+  every character outside the list, pasted digits of other scripts included. SVG output and
+  the accessible description are unchanged.
+- The MathML output work budget prices the new attributes exactly, on the symbol that
+  carries them (17, 22 or 39 characters), so a formula made of such symbols is not
+  under-counted.
