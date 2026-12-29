@@ -222,7 +222,9 @@ class MathMLTokenTableTest {
         // An operator element is still a lone operator script: the wrapper says
         // accentunder="false" and the token says stretchy="false" exactly once, whether the
         // limit writer adds it (rule zero) or the token already carries it (the bars and the
-        // low line). RED on 15b445a2 for those: the old token without its attributes.
+        // low line). RED on 15b445a2 for the rows whose token has lspace and rspace. GREEN there
+        // for the double bar (rows 49 and 50) and the low line (row 47): the limit writer gave
+        // them the same stretchy="false" already, so under a name their markup did not change.
         String name = "<mo movablelimits=\"true\">lim</mo>";
         for (Case c : cases(CHANGED)) {
             String latex = "\\lim_{" + c.latex() + "}";
@@ -490,6 +492,24 @@ class MathMLTokenTableTest {
         assertBoundary(0x0025, 22, 62_497); // zero, rows 45 and 56
         assertBoundary(0x2202, 22, 62_497); // zero, row 2
         assertBoundary(0x007C, 39, 40_814); // fence1, rows 51 and 65
+    }
+
+    @Test
+    void aLimitWhoseMarkupDidNotChangeCostsItsAttributeAllTheSame() {
+        // \limsup_{\_} is written as before this slice: the limit writer always gave its low
+        // line stretchy="false". Its price rose by the 17 of that attribute, because the token
+        // now carries it and a leaf is priced by its own tags, while the flat 256 of the script
+        // node stays. So a row of these is refused a little earlier than before, with the same
+        // markup. That is accepted (review of slice A3): the budget may be too careful, never too
+        // generous. One costs 256 + 51 (name of 7 characters) + 27 = 334, before it was 317:
+        // 5,987 fit now (1,999,735), one more is 2,000,069; before, 6,308 fitted.
+        MathNode one = new MathNode.SupSub(new MathNode.OperatorName("lim sup", true),
+            null, MathNode.Atom.ord(0x005F));
+        RenderWorkBudget.checkMathML(new MathNode.MathList(Collections.nCopies(5_987, one)));
+        MathNode over = new MathNode.MathList(Collections.nCopies(5_988, one));
+        String message = assertThrows(MathSyntaxException.class,
+            () -> RenderWorkBudget.checkMathML(over)).getMessage();
+        assertTrue(message.contains("MathML markup"), message);
     }
 
     @Test

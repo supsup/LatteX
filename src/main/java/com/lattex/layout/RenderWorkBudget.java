@@ -169,7 +169,10 @@ public final class RenderWorkBudget {
             // (2 x 17): 132 characters, all written by this arm at this node's depth,
             // inside this allowance. The <mo></mo> and escaped text of the name and of
             // each script stay priced on their leaves. The fallback form is
-            // msub/msup/msubsup.
+            // msub/msup/msubsup. A lone script whose token carries stretchy="false" itself
+            // (slice A3: the bars and the low line) is priced for it on its leaf, and this
+            // allowance is not lowered for it: such a formula is refused a little earlier than
+            // its markup needs, never later.
             // The Accent and Stack arms write a base that may be a limit form inside
             // <mrow>..<mi/></mrow> (LatteX.mayMoveLimits, slice A2 F1): 18 characters, written
             // by the arm at this node's depth. An accent then writes at most 64 (36 of munder

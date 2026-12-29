@@ -123,4 +123,7 @@ below are kept verbatim as their branches wrote them.
   the accessible description are unchanged.
 - The MathML output work budget prices the new attributes exactly, on the symbol that
   carries them (17, 22 or 39 characters), so a formula made of such symbols is not
-  under-counted.
+  under-counted. One effect near the limit: a double bar or a low line as the only limit of a
+  limit-taking name is priced 17 higher although its MathML did not change, so a formula with
+  thousands of them is refused a little earlier (5,987 of `\limsup_{\_}` in a row fit, before
+  6,308).
