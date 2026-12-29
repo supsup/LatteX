@@ -115,12 +115,15 @@ below are kept verbatim as their branches wrote them.
   - `<mo stretchy="false">` for `\|`, `\Vert` and `\_`;
   - `<mo lspace="0" rspace="0" stretchy="false">` for `\vert` and a bare `|`.
   Under a limit-taking name, an `<mi>` or `<mn>` limit is now a plain script: `\lim_\infty`
-  no longer writes `accentunder="false"` and `stretchy="false"` for it. Unchanged: letters,
-  ASCII digits, every relation, binary operator, fence and large operator (`\perp`, `\lvert`,
-  `\left|`, `\mid`), the colon, twenty symbols the dictionary already gives zero spacing
-  (`\forall`, `\exists`, `\nabla`, `\neg`, `\angle`, `\prime`, `!`, `/` and others), and
-  every character outside the list, pasted digits of other scripts included. SVG output and
-  the accessible description are unchanged.
+  no longer writes `accentunder="false"` and `stretchy="false"` for it. The same rule reaches
+  an expression as a whole: in `\lim_{\infty_1}^{\perp}` the lower limit is no longer taken for
+  an operator, so the limits stand under and over the name (`<munderover>`) and no longer
+  beside it. These symbols keep the element they had: letters, ASCII digits, every relation,
+  binary operator, fence and large operator (`\perp`, `\lvert`, `\left|`, `\mid`), the colon,
+  seventeen symbols the dictionary already gives zero spacing (`\forall`, `\exists`,
+  `\nabla`, `\neg`, `\angle`, `\prime`, `!`, `/` and others), and every character outside the
+  list, pasted digits of other scripts included. SVG output and the accessible description are
+  unchanged.
 - The MathML output work budget prices the new attributes exactly, on the symbol that
   carries them (17, 22 or 39 characters), so a formula made of such symbols is not
   under-counted. One effect near the limit: a double bar or a low line as the only limit of a

@@ -292,6 +292,17 @@ class MathMLTokenTableTest {
         assertMathML("<mrow><msub><mo>lim</mo><mrow><mo lspace=\"0\" rspace=\"0\">\u2202</mo>"
             + "<mspace width=\"0.167em\"/></mrow></msub><mi>x</mi></mrow>",
             "\\lim_{\\partial\\,} x", "operator beside a space");
+        // A MIXED PAIR (review of slice A3): the upper limit is a relation whose element this
+        // slice does not touch, and the form around it changes all the same, because the lower
+        // one is no longer an embellished operator. RED on 15b445a2: msubsup.
+        assertMathML("<munderover accent=\"false\"><mo movablelimits=\"true\">lim</mo><msub>"
+            + "<mi>\u221E</mi><mn>1</mn></msub><mo stretchy=\"false\">\u22A5</mo></munderover>",
+            "\\lim_{\\infty_1}^{\\perp}", "scripted identifier below, relation above");
+        // Its control: a zero-spaced symbol with a script stays an operator, so the pair keeps
+        // the fallback, and the relation above gets no guard there.
+        assertMathML("<msubsup><mo>lim</mo><msub><mo lspace=\"0\" rspace=\"0\">\u2202</mo>"
+            + "<mn>1</mn></msub><mo>\u22A5</mo></msubsup>",
+            "\\lim_{\\partial_1}^{\\perp}", "scripted operator below, relation above");
     }
 
     // ------------------------------------------------------------------
