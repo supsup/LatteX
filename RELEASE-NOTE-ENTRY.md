@@ -117,13 +117,18 @@ below are kept verbatim as their branches wrote them.
   Under a limit-taking name, an `<mi>` or `<mn>` limit is now a plain script: `\lim_\infty`
   no longer writes `accentunder="false"` and `stretchy="false"` for it. The same rule reaches
   an expression as a whole: in `\lim_{\infty_1}^{\perp}` the lower limit is no longer taken for
-  an operator, so the limits stand under and over the name (`<munderover>`) and no longer
-  beside it. These symbols keep the element they had: letters, ASCII digits, every relation,
-  binary operator, fence and large operator (`\perp`, `\lvert`, `\left|`, `\mid`), the colon,
-  seventeen symbols the dictionary already gives zero spacing (`\forall`, `\exists`,
-  `\nabla`, `\neg`, `\angle`, `\prime`, `!`, `/` and others), and every character outside the
-  list, pasted digits of other scripts included. SVG output and the accessible description are
-  unchanged.
+  an operator, so `<munderover>` is written and no longer `<msubsup>`. Like every limit form it
+  carries `movablelimits="true"`: the limits stand under and over the name in display style
+  only, and beside it in text style, as before.
+  A symbol inside a forced class (`\mathrel`, `\mathbin`, `\mathord` and so on) gets the element
+  of the symbol: the wrapper writes nothing in MathML. So a forced relation can lose spacing
+  that the operator element had given it by accident: the `\infty` in `x\mathrel{\infty}y` had
+  5/18 em on each side and has none now, and `\partial` had 3/18 em on its left.
+  These atoms keep the element they had: letters, ASCII digits, every relation, binary
+  operator, fence and large operator (`\perp`, `\lvert`, `\left|`, `\mid`), the colon, seventeen
+  symbols the dictionary already gives zero spacing (`\forall`, `\exists`, `\nabla`, `\neg`,
+  `\angle`, `\prime`, `!`, `/` and others), and every character outside the list, pasted digits
+  of other scripts included. SVG output and the accessible description are unchanged.
 - The MathML output work budget prices the new attributes exactly, on the symbol that
   carries them (17, 22 or 39 characters), so a formula made of such symbols is not
   under-counted. One effect near the limit: a double bar or a low line as the only limit of a
