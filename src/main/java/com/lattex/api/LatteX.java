@@ -10,6 +10,7 @@ import com.lattex.font.SfntFont;
 import com.lattex.layout.Layout;
 import com.lattex.layout.LayoutContext;
 import com.lattex.layout.LayoutEngine;
+import com.lattex.layout.MathMLToken;
 import com.lattex.layout.PositionedGlyph;
 import com.lattex.parse.MathNode;
 import com.lattex.parse.SubstituteExpansion;
@@ -2067,9 +2068,10 @@ public final class LatteX {
 
     /** The class of one limit script: LIMIT_PLAIN, LIMIT_LONE_MO or LIMIT_OPERATOR. */
     private static int limitScript(MathNode script) {
-        // Single source: an atom is a lone mo exactly when atomMathML writes one.
+        // Single source: an atom is a lone mo exactly when atomMathML writes one, and both
+        // read MathMLToken (slice A3).
         if (script instanceof Atom atom) {
-            return atomMathML(atom).startsWith("<mo") ? LIMIT_LONE_MO : LIMIT_PLAIN;
+            return MathMLToken.of(atom).isOperator() ? LIMIT_LONE_MO : LIMIT_PLAIN;
         }
         if (script instanceof OperatorName) {
             return LIMIT_LONE_MO;
@@ -2079,14 +2081,16 @@ public final class LatteX {
 
     /**
      * A limit script's markup; a lone {@code <mo>} gets {@code stretchy="false"} in its start
-     * tag. That token is {@code <mo>..</mo>} or {@code <mo fence="true">..</mo>} (atomMathML),
-     * or {@code <mo>name</mo>} (an operator name): none carries stretchy already, and no
-     * attribute value holds a '&gt;', so the first '&gt;' ends the start tag (one in the text is
-     * escaped).
+     * tag. That token is an atom's {@code <mo>} with the attributes of its MathMLToken, or
+     * {@code <mo>name</mo>} (an operator name). An atom whose token already carries stretchy
+     * (the bars and the low line, slice A3) is written as it is: a second attribute of the
+     * same name would not be well-formed XML. No attribute value holds a '&gt;', so the first
+     * '&gt;' ends the start tag (one in the text is escaped).
      */
     private static String limitScriptMathML(MathNode script, int kind) {
         String m = toMathML(script);
-        if (kind != LIMIT_LONE_MO) {
+        if (kind != LIMIT_LONE_MO
+                || (script instanceof Atom atom && MathMLToken.of(atom).hasStretchy())) {
             return m;
         }
         int gt = m.indexOf('>');
@@ -2104,7 +2108,7 @@ public final class LatteX {
      */
     private static boolean mayEmbellish(MathNode node) {
         return switch (node) {
-            case Atom atom -> atomMathML(atom).startsWith("<mo");
+            case Atom atom -> MathMLToken.of(atom).isOperator();
             case OperatorName _, MathNode.MiddleDelim _, BigOperator _, MathNode.XArrow _ -> true;
             case MathNode.SizedDelim sd -> sd.delimCp() != Fenced.NULL_DELIMITER;
             case MathNode.CdArrow cd -> cd.kind() != MathNode.CdArrowKind.EMPTY;
@@ -2350,7 +2354,11 @@ public final class LatteX {
     }
 
     /**
-     * An atom's element: {@code <mn>} for digits, {@code <mi>} for letters, else {@code <mo>}.
+     * An atom's token element, chosen by {@link MathMLToken#of}: {@code <mn>} for digits,
+     * {@code <mi>} for letters and for the ordinary symbols the operator dictionary does not
+     * know, else {@code <mo>}, with the spacing and stretch attributes an ordinary symbol
+     * needs (audit cb3b4518 F9(b), slice A3). The limit-script classification and the work
+     * budget's leaf price read the same choice.
      *
      * <p>It agrees with the glyphs the SVG draws (plan a85ff403). A single-character
      * {@code <mi>} is already italic in MathML Core, which is what layout draws for a Latin
@@ -2360,24 +2368,8 @@ public final class LatteX {
      */
     private static String atomMathML(Atom atom) {
         int cp = atom.codePoint() == '-' ? 0x2212 : atom.codePoint();
-        String ch = xmlEscape(Character.toString(cp));
-        return switch (atom.mathClass()) {
-            case ORD -> {
-                if (cp >= '0' && cp <= '9') {
-                    yield "<mn>" + ch + "</mn>";
-                }
-                if (!Character.isLetter(cp)) {
-                    yield "<mo>" + ch + "</mo>";
-                }
-                boolean uprightGreek = cp >= 0x0391 && cp <= 0x03A9;
-                boolean romanLatin = atom.upright() && cp < 0x80;
-                yield uprightGreek || romanLatin
-                    ? "<mi mathvariant=\"normal\">" + ch + "</mi>"
-                    : "<mi>" + ch + "</mi>";
-            }
-            case OPEN, CLOSE -> "<mo fence=\"true\">" + ch + "</mo>";
-            case OP, BIN, REL, PUNCT, INNER -> "<mo>" + ch + "</mo>";
-        };
+        MathMLToken token = MathMLToken.of(atom);
+        return token.open() + xmlEscape(Character.toString(cp)) + token.close();
     }
 
     /**

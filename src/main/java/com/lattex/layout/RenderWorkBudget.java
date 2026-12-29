@@ -135,14 +135,10 @@ public final class RenderWorkBudget {
                     case '"' -> 6;
                     default -> Character.charCount(cp);
                 };
-                int tags = switch (atom.mathClass()) {
-                    case ORD -> Character.isLetter(cp)
-                        && ((cp >= 0x0391 && cp <= 0x03A9) || (atom.upright() && cp < 0x80))
-                        ? 30 : 9;
-                    case OPEN, CLOSE -> 22;
-                    default -> 9;
-                };
-                yield tags + escaped;
+                // The tags are the serializer's own: both read MathMLToken (slice A3), so an
+                // attribute the token carries (22, 17 or 39 characters for the ordinary
+                // symbols of the accepted table) is priced on its leaf.
+                yield MathMLToken.of(atom).tagLength() + escaped;
             }
             case MathNode.MathList _ -> 13; // <mrow></mrow>
             // escaped <mtext>, plus the mathvariant attribute a non-roman run carries (audit
