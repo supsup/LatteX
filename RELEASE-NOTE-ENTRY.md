@@ -137,6 +137,14 @@ below are kept verbatim as their branches wrote them.
   6,308).
 
 
+### fixpoint/batch-error-control-chars
+
+- **A batch error record can no longer end itself early.** `--batch` separates its output records
+  with a NUL. An error message repeats the character after a backslash, so an input holding a
+  backslash and a NUL put a NUL inside the message: one input became two records and every later
+  record was out of step. Control characters in an error record are now written as `\uXXXX`
+  (line feed and tab stay as they are). Rendered SVG records do not change.
+
 ### confluence/negative-after-a-compound-operand
 
 - **`substitute` keeps the product before a negative value** (plan 9feedb16). With `x=-3`,

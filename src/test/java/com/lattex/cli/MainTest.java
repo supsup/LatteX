@@ -352,6 +352,41 @@ final class MainTest {
     }
 
     @Test
+    void batchErrorRecordNeverHoldsItsOwnTerminator() {
+        Result r = invokeStdin("x^2\n\\\0\ny^2\n", "--batch");
+        assertEquals(1, r.code(), () -> "stderr: " + r.err());
+        String[] recs = records(r.out());
+        assertEquals(3, recs.length, "a NUL quoted by the message must not end the record");
+        assertEquals(com.lattex.api.LatteX.render("x^2"), recs[0], "the record before is untouched");
+        assertTrue(recs[1].startsWith("lattex: error:"), recs[1]);
+        assertTrue(recs[1].contains("\\u0000"), "the NUL is named, not dropped: " + recs[1]);
+        assertEquals(com.lattex.api.LatteX.render("y^2"), recs[2], "the record after stays in step");
+    }
+
+    @Test
+    void batchKeepsOneCleanRecordForEveryC0CharacterAfterABackslash() {
+        int errorsSeen = 0;
+        for (char c = 0; c < 0x20; c++) {
+            if (c == '\n') {
+                continue; // the input delimiter of this mode
+            }
+            String name = String.format("U+%04X", (int) c);
+            Result r = invokeStdin("x^2\n\\" + c + "q\ny^2\n", "--batch");
+            String[] recs = records(r.out());
+            assertEquals(3, recs.length, name + ": one record per input");
+            assertTrue(recs[0].startsWith("<svg") && recs[2].startsWith("<svg"), name + ": siblings in step");
+            assertTrue(!recs[1].isEmpty(), name + ": the record is not empty");
+            if (recs[1].startsWith("<svg")) {
+                continue; // a character LatteX accepts there
+            }
+            errorsSeen++;
+            assertTrue(recs[1].chars().noneMatch(x -> x < 0x20 && x != '\n' && x != '\t'),
+                name + ": no raw control character in the error record");
+        }
+        assertTrue(errorsSeen > 0, "at least one of them must reach the error path, or this proves nothing");
+    }
+
+    @Test
     void batchNullDelimiterSplitsOnNul() {
         Result r = invokeStdin("x^2\0\\frac{a}{b}", "--batch", "--null");
         assertEquals(0, r.code(), () -> "stderr: " + r.err());
