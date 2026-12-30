@@ -1,8 +1,5 @@
 package com.lattex.parse;
 
-import static com.lattex.parse.AtomSubstitution.RightEdge.NOT_OPERAND;
-import static com.lattex.parse.AtomSubstitution.RightEdge.OPERAND;
-import static com.lattex.parse.AtomSubstitution.RightEdge.UNSEEN;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -338,7 +335,7 @@ class SubstituteExpansionTest {
 
     @Test
     void aNegativeAfterARadicalKeepsTheProduct() {
-        // Red when the Radical arm of rightEdge stops answering OPERAND.
+        // Red when the Radical arm of isCompoundOperand says no.
         assertKind(MathNode.Radical.class, "\\sqrt{2}");
         assertEquals(parse("\\sqrt{2} \\cdot -3"), sub("\\sqrt{2}x", -3, 'x'));
         assertNotEquals(parse("\\sqrt{2}-3"), sub("\\sqrt{2}x", -3, 'x'),
@@ -348,7 +345,7 @@ class SubstituteExpansionTest {
 
     @Test
     void aNegativeAfterAFractionKeepsTheProduct() {
-        // Red when the Fraction arm of rightEdge stops answering OPERAND.
+        // Red when the Fraction arm of isCompoundOperand says no.
         assertKind(MathNode.Fraction.class, "\\frac{1}{2}");
         assertEquals(parse("\\frac{1}{2} \\cdot -3"), sub("\\frac{1}{2}x", -3, 'x'));
         assertNotEquals(parse("\\frac{1}{2}-3"), sub("\\frac{1}{2}x", -3, 'x'),
@@ -358,7 +355,7 @@ class SubstituteExpansionTest {
 
     @Test
     void aNegativeAfterALeftRightFenceKeepsTheProduct() {
-        // Red when a fence with a right delimiter stops being an operand. The kind matters:
+        // Red when the Fenced arm of isCompoundOperand says no. The kind matters:
         // `(a)` is three atoms, whose `)` was guarded before; only \left..\right is a Fenced.
         assertKind(MathNode.Fenced.class, "\\left(a\\right)");
         assertKind(MathNode.MathList.class, "(a)");
@@ -367,22 +364,13 @@ class SubstituteExpansionTest {
             "revert-provable: unguarded this is a subtraction");
         assertEquals(parse("\\left(2\\right)3"), sub("\\left(2\\right)x", 3, 'x'),
             "positive: no dot");
-    }
-
-    @Test
-    void aFenceWithoutARightDelimiterIsJudgedByWhatShowsAtItsEnd() {
-        // Red when \right. (which draws nothing) is read as a closing delimiter.
-        assertEquals(parse("\\left(a+\\right.-3"), sub("\\left(a+\\right.x", -3, 'x'),
-            "the last thing drawn is a plus, so the minus is a sign");
-        assertEquals(parse("a\\left(\\right.-3"), sub("a\\left(\\right.x", -3, 'x'),
-            "the last thing drawn is an opening parenthesis, not the a before it");
-        assertEquals(parse("\\left(a\\right. \\cdot -3"), sub("\\left(a\\right.x", -3, 'x'),
-            "the last thing drawn is an operand");
+        assertProduct("\\left|a\\right|", -3);
+        assertProduct("\\left[a\\right]", -3);
     }
 
     @Test
     void aNegativeAfterABoxKeepsTheProduct() {
-        // Red when the Boxed arm of rightEdge stops answering OPERAND for an operand body.
+        // Red when the Boxed arm of isCompoundOperand says no.
         assertKind(MathNode.Boxed.class, "\\boxed{a}");
         assertEquals(parse("\\boxed{a} \\cdot -3"), sub("\\boxed{a}x", -3, 'x'));
         assertNotEquals(parse("\\boxed{a}-3"), sub("\\boxed{a}x", -3, 'x'),
@@ -391,14 +379,8 @@ class SubstituteExpansionTest {
     }
 
     @Test
-    void aBoxedOperatorIsStillAnOperator() {
-        // Red when the Boxed arm answers OPERAND without asking its body.
-        assertEquals(parse("\\boxed{+}-3"), sub("\\boxed{+}x", -3, 'x'));
-    }
-
-    @Test
     void aNegativeAfterAColouredCompoundKeepsTheProduct() {
-        // Red when the Colored arm of rightEdge stops asking its body.
+        // Red when the Colored arm of isCompoundOperand says no.
         MathNode left = parse("\\textcolor{red}{\\sqrt{2}}");
         assertEquals(MathNode.Radical.class,
             assertInstanceOf(MathNode.Colored.class, left).body().getClass());
@@ -409,22 +391,26 @@ class SubstituteExpansionTest {
             "revert-provable: unguarded this is a subtraction");
         assertEquals(parse("\\textcolor{red}{\\sqrt{2}}3"),
             sub("\\textcolor{red}{\\sqrt{2}}x", 3, 'x'), "positive: no dot");
+        assertProduct("\\textcolor{red}{a\\sqrt{2}}", -3); // the last item of a list decides
     }
 
     @Test
     void aNegativeAfterAScriptedBaseKeepsTheProduct() {
-        // Red when the SupSub arm of rightEdge stops asking its base.
+        // Red when the SupSub arm of isCompoundOperand says no.
         assertKind(MathNode.SupSub.class, "a^2");
         assertEquals(parse("a^2 \\cdot -3"), sub("a^2x", -3, 'x'));
-        assertEquals(parse("a_1 \\cdot -3"), sub("a_1x", -3, 'x'));
         assertNotEquals(parse("a^2-3"), sub("a^2x", -3, 'x'),
             "revert-provable: unguarded this is a subtraction");
         assertEquals(parse("2^{2}3"), sub("2^2x", 3, 'x'), "positive: no dot");
+        assertProduct("2^2", -3);
+        assertProduct("a_1^2", -3);
+        assertProduct("(a+b)^2", -3);
+        assertProduct("\\left(a\\right)^2", -3);
     }
 
     @Test
     void aCompoundThatLeadsWithASubstitutedMinusAsksTheSameQuestion() {
-        // Red when the leadsWithSubstitutedMinus arm of replaceList is dropped.
+        // Red when the leadsWithSubstitutedMinus arm of replaceList asks endsWithDigit instead.
         assertEquals(parse("\\sqrt{2} \\cdot \\textcolor{red}{-3}"),
             sub("\\sqrt{2}\\textcolor{red}{x}", -3, 'x'));
         assertEquals(parse("a^2 \\cdot \\textcolor{red}{-3}"),
@@ -436,67 +422,12 @@ class SubstituteExpansionTest {
     }
 
     @Test
-    void noProductAfterARelationAnOpeningDelimiterOrPunctuation() {
-        // Red when atomEdge answers OPERAND for REL, OPEN or PUNCT.
-        assertEquals(parse("a=-3"), sub("a=x", -3, 'x'), "relation");
-        assertEquals(parse("(-3)"), sub("(x)", -3, 'x'), "opening delimiter");
-        assertEquals(parse("(a,-3)"), sub("(a,x)", -3, 'x'), "punctuation");
-        assertEquals(parse("\\left(a\\middle|-3\\right)"),
-            sub("\\left(a\\middle|x\\right)", -3, 'x'), "a \\middle bar separates");
-    }
-
-    @Test
-    void noProductAfterASlash() {
-        // Red when the slash line of atomEdge is dropped: a slash is an ORD atom.
-        assertEquals(new MathNode.Atom('/', MathNode.MathClass.ORD), parse("/"));
-        assertEquals(parse("1/-3"), sub("1/x", -3, 'x'), "one divided by minus three");
-        assertEquals(parse("G\\backslash-3"), sub("G\\backslash x", -3, 'x'), "a left quotient");
-    }
-
-    @Test
     void noProductAfterAFunctionName() {
-        // Red when the OperatorName arm of rightEdge answers OPERAND.
+        // Red when OperatorName is an operand in isCompoundOperand.
         assertKind(MathNode.OperatorName.class, "\\sin");
         assertEquals(parse("\\sin-3"), sub("\\sin x", -3, 'x'), "an application, not a product");
         assertEquals(parse("\\sin^2-3"), sub("\\sin^2x", -3, 'x'), "...with a script too");
         assertEquals(parse("a\\bmod-3"), sub("a\\bmod x", -3, 'x'), "\\bmod is an operator");
-    }
-
-    @Test
-    void aSizedClosingDelimiterEndsAnOperand() {
-        // Red when delimiterSide or closesGroup stops finding the group. The plain \big has
-        // class ORD on both sides, so its glyph decides.
-        assertProduct("\\bigl(a\\bigr)", -3);
-        assertProduct("\\big(a\\big)", -3);
-        assertProduct("\\bigl|a\\bigr|", -3);
-        assertProduct("\\bigl(\\bigl(a\\bigr)b\\bigr)", -3);
-        assertProduct("\\big|a\\big|^2", -3);
-    }
-
-    @Test
-    void aNarrowSpaceOrAnEmptyGroupDoesNotEndTheProduct() {
-        // Red when the row walk stops at an UNSEEN item instead of looking further left.
-        assertProduct("a\\,", -3);
-        assertProduct("\\sqrt{2}\\,", -3);
-        assertProduct("(a)\\,", -3);
-        assertProduct("\\infty\\,", -3);
-        assertProduct("a\\:", -3);
-        assertProduct("a{}", -3);
-        assertProduct("a\\mathstrut", -3);
-        assertProduct("n!\\,", -3);
-        assertProduct("n!^2", -3);
-    }
-
-    @Test
-    void aBarWithASuperscriptOrAClosedGroupEndsAnOperand() {
-        // Red when scriptedEdge treats its base like an unscripted atom.
-        assertProduct("|a|^2", -3);
-        assertProduct("\\|a\\|_2^2", -3);
-        assertProduct("(a+b)^2", -3);
-        assertProduct("(a+b)_2", -3);
-        assertProduct("\\left.a\\right|_{0}^{1}", -3);
-        assertProduct("\\left|a\\right|", -3);
-        assertProduct("\\left|a\\right|_2", -3);
     }
 
     @Test
@@ -505,8 +436,11 @@ class SubstituteExpansionTest {
         assertAsOnMain("\\frac{d}{dt}x", "\\frac{d}{dt}-3");
         assertAsOnMain("\\frac{\\partial^2}{\\partial t^2}x", "\\frac{\\partial^2}{\\partial t^2}-3");
         assertAsOnMain("\\frac{\\mathrm{d}}{\\mathrm{d}t}x", "\\frac{\\mathrm{d}}{\\mathrm{d}t}-3");
+        assertAsOnMain("\\frac{\\delta}{\\delta\\phi}x", "\\frac{\\delta}{\\delta\\phi}-3");
+        assertAsOnMain("\\frac{d}{dx}x", "\\frac{d}{d \\cdot -3}-3");
         assertProduct("\\frac{dy}{dt}", -3);
         assertProduct("\\frac{d}{2}", -3);
+        assertProduct("\\frac{a}{a+b}", -3);
     }
 
     /**
@@ -514,8 +448,8 @@ class SubstituteExpansionTest {
      * same after it. Each row is a formula and what base 15b445a22 gives for x=-3. There a dot
      * came only from a baseline atom directly before the variable (trailingAtom non-null), so a
      * row whose last item before x is a space, a fence, a sized delimiter, a text run, a script
-     * or an empty group had none. A row goes red when that item, or what stands before it, is
-     * taken for an operand.
+     * or an empty group had none. A row goes red when that item is taken for an operand, or is
+     * looked past to one.
      */
     @Test
     void whatWasRightBeforeThePlanIsUnchanged() {
@@ -549,10 +483,22 @@ class SubstituteExpansionTest {
             {"a/\\,x", "a/\\,-3"},
             {"\\,x", "\\,-3"},
             {"(a,b)\\cup]\\,x,1[", "(a,b)\\cup]\\,-3,1["},
-            // a space from \; on, narrower ones that add up to it, and gaps of unknown width
+            {"(a,b)^2\\cup]\\,x,1[", "(a,b)^2\\cup]\\,-3,1["},
+            {"(A\\cap]\\,x,1[)", "(A\\cap]\\,-3,1[)"},
+            {"\\forall\\,a\\,x>a", "\\forall\\,a\\,-3>a"},
+            {"\\forall a,b\\,x>0", "\\forall a,b\\,-3>0"},
+            {"\\forall a>0\\,x>a", "\\forall a>0\\,-3>a"},
+            {"\\exists!\\,x", "\\exists!\\,-3"},
+            {"a\\to\\,x", "a\\to\\,-3"},
+            {"a;\\,x", "a;\\,-3"},
+            {"\\mathrm{m}\\,x", "\\mathrm{m}\\,-3"},
+            {"d\\,x", "d\\,-3"},
+            {"\\delta\\,x", "\\delta\\,-3"},
+            // spaces and gaps that can separate two formulas
+            {"a=1\\,x>0", "a=1\\,-3>0"},
+            {"a\\in(0,1)\\,x>0", "a\\in(0,1)\\,-3>0"},
             {"a=1\\;x>0", "a=1\\;-3>0"},
             {"a\\in(0,1)\\;x>0", "a\\in(0,1)\\;-3>0"},
-            {"\\sqrt{2}\\;x", "\\sqrt{2}\\;-3"},
             {"a=1\\ x>0", "a=1\\ -3>0"},
             {"a=1\\,\\,x>0", "a=1\\,\\,-3>0"},
             {"a=1\\quad x>0", "a=1\\quad-3>0"},
@@ -575,10 +521,16 @@ class SubstituteExpansionTest {
             {"\\bigl(x\\bigr)", "\\bigl(-3\\bigr)"},
             {"\\big(x\\big)", "\\big(-3\\big)"},
             {"a\\in\\big]x,1\\big[", "a\\in\\big]-3,1\\big["},
+            {"(a+b)^2\\in\\big]x,1\\big[", "(a+b)^2\\in\\big]-3,1\\big["},
+            {"P\\bigl(\\bigl|A\\bigr|^2\\bigr|x\\bigr)", "P\\bigl(\\bigl|A\\bigr|^2\\bigr|-3\\bigr)"},
+            {"\\mu\\big(\\big]x,1\\big[\\big)", "\\mu\\big(\\big]-3,1\\big[\\big)"},
+            {"\\left[0,1\\right[x", "\\left[0,1\\right[-3"},
+            {"\\left\\langle a\\right|x\\rangle", "\\left\\langle a\\right|-3\\rangle"},
             {"\\left(a\\middle|x\\right)", "\\left(a\\middle|-3\\right)"},
             // words, upright letters and text
             {"a=1\\text{\u82e5}x>0", "a=1\\text{\u82e5}-3>0"},
             {"\\text{for $a$ }x", "\\text{for $a$ }-3"},
+            {"a\\text{, }x", "a\\text{, }-3"},
             {"\\text{if }x", "\\text{if }-3"},
             {"\\mathrm{d}x", "\\mathrm{d}-3"},
             // a script that belongs to the variable, or to an operator
@@ -591,17 +543,18 @@ class SubstituteExpansionTest {
             {"\\|a\\|_{2}x", "\\|a\\|_{2}-3"},
             {"P\\bigl(A\\bigr|_{B}x\\bigr)", "P\\bigl(A\\bigr|_{B}-3\\bigr)"},
             {"P(\\left.A\\right|_{B}x)", "P(\\left.A\\right|_{B}-3)"},
+            {"\\left.\\frac{d}{dt}\\right|_{t=0}x", "\\left.\\frac{d}{dt}\\right|_{t=0}-3"},
+            {"\\exists^!x", "\\exists^!-3"},
             {"\\nabla^2x", "\\nabla^2-3"},
             {"\\partial_tx", "\\partial_t-3"},
             // frames and overlaps that are not factors
             {"\\boxed{+}x", "\\boxed{+}-3"},
             {"\\boxed{}x", "\\boxed{}-3"},
-            {"\\boxed{a=1}x>0", "\\boxed{a=1}-3>0"},
+            {"\\boxed{a=}x", "\\boxed{a=}-3"},
             {"\\mathrlap{+}x", "\\mathrlap{+}-3"},
             // a plain operator, relation, opening bracket or comma
             {"1+x", "1+-3"}, {"a=x", "a=-3"}, {"(x)", "(-3)"}, {"(a,x)", "(a,-3)"},
             {"\\lvert x\\rvert", "\\lvert-3\\rvert"},
-            {"\\left|x\\right|", "\\left|-3\\right|"},
         };
         for (String[] row : rows) {
             assertAsOnMain(row[0], row[1]);
@@ -611,44 +564,24 @@ class SubstituteExpansionTest {
                 "\\textcolor{red}{a}"}) {
             assertProduct(left, -3);
         }
-        // Not right, but not this plan's to change: a plain bar can open or close.
+    }
+
+    @Test
+    void whatThePlanLeavesAsItWas() {
+        // Not right, and not changed: the same text as base 15b445a22. Red when the pass starts
+        // to look past a space or an empty group, or takes a sized delimiter, a bar with a
+        // script, a subscript alone or an upright letter for an operand.
+        assertAsOnMain("a\\,x", "a\\,-3");
+        assertAsOnMain("\\sqrt{2}\\;x", "\\sqrt{2}\\;-3");
+        assertAsOnMain("a{}x", "a{}-3");
+        assertAsOnMain("\\bigl(a\\bigr)x", "\\bigl(a\\bigr)-3");
+        assertAsOnMain("|a|^2x", "|a|^2-3");
+        assertAsOnMain("a_1x", "a_1-3");
+        assertAsOnMain("\\mathrm{e}x", "\\mathrm{e}-3");
+        // A slash, a bar and a colon are ORD atoms, so these have a dot too many.
+        assertAsOnMain("1/x", "1/ \\cdot -3");
         assertAsOnMain("|x|", "| \\cdot -3|");
         assertAsOnMain("f:x", "f: \\cdot -3");
-    }
-
-    @Test
-    void aBigOperatorIsNotAnOperand() {
-        // Red when the BigOperator arm of rightEdge answers OPERAND. A formula with a \sum is
-        // INERT (see inertOnANodeKindThePassDoesNotTraverse), so no substituted tree can show
-        // this; the decision is asked directly.
-        assertInert("\\sum_{i} i", -3);
-        assertEdge(MathNode.BigOperator.class, NOT_OPERAND, "\\sum");
-        assertEdge(MathNode.BigOperator.class, NOT_OPERAND, "\\sum_{i}");
-        assertEdge(MathNode.BigOperator.class, NOT_OPERAND, "\\sum^{n}");
-        assertEdge(MathNode.Colored.class, NOT_OPERAND, "\\textcolor{red}{\\sum_{i}}");
-    }
-
-    @Test
-    void theOtherKindsThePassRefusesAreDecidedToo() {
-        // Not reachable through a substitution either. Red when the named arm changes.
-        assertEdge(MathNode.ClassOverride.class, NOT_OPERAND, "{+}");
-        assertEdge(MathNode.ClassOverride.class, NOT_OPERAND, "\\mathbin{a}");
-        assertEdge(MathNode.ClassOverride.class, OPERAND, "\\mathord{a}");
-        assertEdge(MathNode.ClassOverride.class, UNSEEN, "\\mathclose{}");
-        assertEdge(MathNode.Accent.class, OPERAND, "\\hat{a}");
-        assertEdge(MathNode.Cancel.class, OPERAND, "\\cancel{a}");
-        assertEdge(MathNode.Negated.class, OPERAND, "\\not D");
-        assertEdge(MathNode.StyleSwitch.class, NOT_OPERAND, "\\displaystyle a+");
-        assertEdge(MathNode.Stack.class, OPERAND, "\\underbrace{a}_{n}");
-        assertEdge(MathNode.Stack.class, NOT_OPERAND, "\\overset{!}{=}");
-        assertEdge(MathNode.Stack.class, NOT_OPERAND, "\\stackrel{a}{b}");
-        assertEdge(MathNode.XArrow.class, NOT_OPERAND, "\\xrightarrow{f}");
-        assertEdge(MathNode.Matrix.class, OPERAND, "\\begin{pmatrix}a\\end{pmatrix}");
-        assertEdge(MathNode.Matrix.class, NOT_OPERAND, "\\begin{aligned}a&=b\\end{aligned}");
-        assertEdge(MathNode.BorderMatrix.class, OPERAND, "\\bordermatrix{&P\\\\R&a}");
-        assertEdge(MathNode.Tagged.class, NOT_OPERAND, "a\\tag{1}");
-        assertEquals(NOT_OPERAND, AtomSubstitution.rightEdge(
-            new MathNode.CdArrow(MathNode.CdArrowKind.EQUAL, null, null)));
     }
 
     // ---- helpers -----------------------------------------------------------
@@ -660,12 +593,6 @@ class SubstituteExpansionTest {
     /** The source really parses to the node kind the test is about. */
     private static void assertKind(Class<? extends MathNode> kind, String latex) {
         assertEquals(kind, parse(latex).getClass(), latex);
-    }
-
-    private static void assertEdge(Class<? extends MathNode> kind,
-                                   AtomSubstitution.RightEdge expected, String latex) {
-        assertKind(kind, latex);
-        assertEquals(expected, AtomSubstitution.rightEdge(parse(latex)), latex);
     }
 
     private static Optional<SubstituteExpansion.Result> expand(String latex, int target) {

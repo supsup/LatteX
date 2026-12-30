@@ -38,13 +38,6 @@ final class AtomSubstitution {
     /** {@code \cdot} (U+22C5), the explicit product inserted at a juxtaposition boundary. */
     private static final int CDOT_CODEPOINT = 0x22C5;
 
-    /**
-     * The width in mu from which the space between two items is taken to separate them. That
-     * is {@code \;}: {@code a=1\;x>0} is two formulas, and the tree cannot tell it from a
-     * product. {@code \,} and {@code \:} are narrower and sit inside one product.
-     */
-    private static final double SEPARATING_SPACE_MU = 5.0;
-
     private AtomSubstitution() { }
 
     /** Signals that a subtree holds a node kind this pass does not traverse. */
@@ -80,8 +73,7 @@ final class AtomSubstitution {
             if (item instanceof Atom a && a.codePoint() == varCodePoint) {
                 // A digit neighbour would CONCATENATE; a negative value after any operand
                 // would re-read as SUBTRACTION: `ax` with x=-3 would be the parse of `a-3`, and
-                // `\sqrt{2}x` the parse of `\sqrt{2}-3`. The second condition is the wider one: a
-                // radical draws a boundary a digit cannot cross, but no boundary stops a minus.
+                // `\sqrt{2}x` the parse of `\sqrt{2}-3`.
                 if (endsWithDigit(out) || (value < 0 && endsWithMultiplicand(out))) {
                     out.add(new Atom(CDOT_CODEPOINT, MathClass.BIN));
                 }
@@ -258,11 +250,7 @@ final class AtomSubstitution {
      *
      * <p>A {@link SupSub} carrying a script contributes nothing here: the script is raised or
      * lowered, so the node's last rendered glyph is not on the baseline and cannot collide with
-     * a following one.
-     *
-     * <p>{@code null} means "no atom to collide with", NOT "no operand": a radical and a fraction
-     * give {@code null} too. Whether a factor would multiply what stands here is
-     * {@link #rightEdge}'s question.
+     * a following one. {@code null} does not mean "no operand": see {@link #isCompoundOperand}.
      */
     private static Atom trailingAtom(MathNode n) {
         return switch (n) {
@@ -294,353 +282,90 @@ final class AtomSubstitution {
      * rather than an operator or an empty list.
      *
      * <p>Needed because {@link #endsWithDigit} is too narrow for a negative value (Lattice,
-     * lattex/883 finding 1). After a digit a substituted {@code -3} is guarded by the digit
-     * question; after any other operand only this one guards it: {@code ax} with {@code x=-3}
-     * would be atoms structurally identical to the parse of {@code a-3}, a subtraction, where
-     * the source adjacency meant multiplication.
+     * lattex/883 finding 1). A substituted {@code -3} after a digit was already guarded, but
+     * after any other operand it was not: {@code ax} with {@code x=-3} produced atoms
+     * structurally identical to the parse of {@code a-3}, a subtraction. The source adjacency
+     * meant multiplication.
      *
-     * <p>Two questions, in this order. A baseline atom at the edge is judged by its class
-     * ({@link #isMultiplicand}). Where {@link #trailingAtom} is {@code null} there is no such
-     * atom, which does NOT mean there is no operand: the boundary a radical or a fraction
-     * draws keeps two digits apart, but it does not stop a minus from reading as a
-     * subtraction, so {@code \sqrt{2}x} and {@code a^2x} lost their product (plan 9feedb16).
-     * {@link #rightEdge} answers there, and it answers yes only where the tree shows a product.
+     * <p>The operator exclusion is what keeps this from becoming its own defect: after a BIN or
+     * REL the minus is a SIGN, not a seam, and {@code 1+x} must stay {@code 1+-3} rather than
+     * gaining a nonsensical {@code 1+\cdot-3}.
+     *
+     * <p>A node without a trailing atom is asked about its kind (plan 9feedb16): the boundary a
+     * radical draws keeps two digits apart, but does not stop a minus from subtracting.
      */
     private static boolean endsWithMultiplicand(List<MathNode> out) {
         if (out.isEmpty()) {
             return false;
         }
-        // THROUGH transparent wrappers (Lattice, lattex/887 finding 2): a coloured `+` is a
-        // plus, and `+ \cdot -3` is not mathematics.
-        Atom tail = trailingAtom(out.get(out.size() - 1));
-        return tail != null ? isMultiplicand(tail) : rightEdge(out, 0) == RightEdge.OPERAND;
-    }
-
-    /**
-     * Whether an atom directly before the factor is an operand, by its class.
-     *
-     * <p>The operator exclusion is what keeps this from becoming its own defect: after a BIN or
-     * REL the minus is a SIGN, not a seam, and {@code 1+x} must stay {@code 1+-3} rather than
-     * gaining a nonsensical {@code 1+\cdot-3}. A slash is an ORD atom, as in TeX, but it reads
-     * as a division, so {@code 1/x} is {@code 1/-3}.
-     *
-     * <p>Every other ORD atom counts, also a plain bar or a colon, which can as well open or
-     * separate: {@code |x|} gets a dot after its first bar. That is a known limit.
-     */
-    private static boolean isMultiplicand(Atom tail) {
-        return tail.codePoint() != '/' && tail.codePoint() != '\\'
-            && tail.mathClass() != MathClass.BIN && tail.mathClass() != MathClass.REL
+        // THROUGH transparent wrappers (Lattice, lattex/887 finding 2). Testing for a bare Atom
+        // treated every Colored/MathList tail as an operand, so `\textcolor{red}{+}x` with
+        // x=-3 produced the nonsensical `+ \cdot -3`. Colour being transparent to the LEADING
+        // edge and opaque to the TRAILING class was my own asymmetry: I made the wrapper see-
+        // through in one direction only.
+        MathNode last = out.get(out.size() - 1);
+        Atom tail = trailingAtom(last);
+        if (tail == null) {
+            return isCompoundOperand(last);
+        }
+        return tail.mathClass() != MathClass.BIN && tail.mathClass() != MathClass.REL
             && tail.mathClass() != MathClass.OPEN && tail.mathClass() != MathClass.PUNCT
             && tail.mathClass() != MathClass.OP;
     }
 
-    /** What stands at the right end of a node, as the left neighbour of a factor. */
-    enum RightEdge {
-        /** The end of an operand: a factor written after it multiplies it. */
-        OPERAND,
-        /** Anything else, and anything the tree does not show to be an operand. */
-        NOT_OPERAND,
-        /** Nothing, or a postfix {@code !}: the node before it decides. */
-        UNSEEN
-    }
-
     /**
-     * The right edge of a row whose last item is not a plain atom.
+     * Whether a node that ends in no baseline atom is an operand all the same.
      *
-     * <p>A narrow space or an empty group does not end a product, so {@code a\,x} and
-     * {@code a{}x} are asked about {@code a}. The widths of the spaces passed are added up, and
-     * from {@link #SEPARATING_SPACE_MU} on they end the look: {@code \,\,} does as {@code \;}.
-     *
-     * @param gap the width in mu already passed to the right of this row
+     * <p>Yes only where the node itself shows it. A space, a {@code \big} delimiter, a bar or a
+     * word before the variable can as well separate two formulas, so those stay without a dot.
+     * There is no default arm: a new {@link MathNode} kind must be decided here to compile.
      */
-    private static RightEdge rightEdge(List<MathNode> items, double gap) {
-        double passed = gap;
-        for (int i = items.size() - 1; i >= 0; i--) {
-            MathNode item = items.get(i);
-            // Only the row shows whether a closing delimiter closes something: the first
-            // bracket of the interval `]\,x,1[` does not.
-            RightEdge edge = delimiterSide(item) > 0
-                ? (closesGroup(items, i) ? RightEdge.OPERAND : RightEdge.NOT_OPERAND)
-                : rightEdge(item, passed);
-            if (edge == RightEdge.OPERAND && i > 0 && isQuantifier(items.get(i - 1))) {
-                return RightEdge.NOT_OPERAND;       // `\forall a\,x`: a is bound, not a factor
-            }
-            if (edge != RightEdge.UNSEEN) {
-                return edge;
-            }
-            passed += widthOf(item);
-            if (passed >= SEPARATING_SPACE_MU) {
-                return RightEdge.NOT_OPERAND;
-            }
-        }
-        return RightEdge.UNSEEN;
-    }
-
-    /** The space, in mu, an UNSEEN node puts between its neighbours. */
-    private static double widthOf(MathNode unseen) {
-        return switch (unseen) {
-            case MathNode.Spacing sp -> sp.muWidth();
-            case Colored c -> widthOf(c.body());
-            case MathList ml -> ml.items().stream().mapToDouble(AtomSubstitution::widthOf).sum();
-            default -> 0;
+    private static boolean isCompoundOperand(MathNode n) {
+        return switch (n) {
+            case Radical r -> true;
+            case Fraction f -> !isDerivative(f);
+            case Fenced fe -> closes(fe);
+            case Boxed b -> endsWithMultiplicand(List.of(b.body()));
+            case SupSub s -> s.sup() != null && isScriptedOperand(s.base());
+            case Colored c -> isCompoundOperand(c.body());
+            case MathList ml -> !ml.items().isEmpty()
+                && isCompoundOperand(ml.items().get(ml.items().size() - 1));
+            case Atom _, Phantom _, MathNode.Lap _, MathNode.Spacing _, MathNode.MiddleDelim _,
+                MathNode.SizedDelim _, MathNode.OperatorName _, MathNode.TextRun _ -> false;
+            // Kinds `replace` refuses, so no substituted tree holds them.
+            case MathNode.BigOperator _, MathNode.ClassOverride _, MathNode.Cancel _,
+                MathNode.Negated _, MathNode.Tagged _, MathNode.Accent _, MathNode.StyledMath _,
+                MathNode.StyleSwitch _, MathNode.Matrix _, MathNode.BorderMatrix _,
+                MathNode.Stack _, MathNode.XArrow _, MathNode.CdArrow _ -> false;
         };
     }
 
-    /** What stands at the right end of {@code node} when nothing follows it but the factor. */
-    static RightEdge rightEdge(MathNode node) {
-        return rightEdge(node, 0);
+    /** {@code a^2}, {@code (a)^2}, {@code \sqrt{2}^2}; not {@code \nabla^2}, {@code {}^2}. */
+    private static boolean isScriptedOperand(MathNode base) {
+        Atom tail = trailingAtom(base);
+        return tail == null ? isCompoundOperand(base)
+            : tail.codePoint() == ')' || Character.isLetterOrDigit(tail.codePoint());
     }
 
     /**
-     * What stands at the right end of {@code node}.
-     *
-     * <p>OPERAND makes a dot appear, so a kind answers it only where the tree shows a product.
-     * Where a node can be read both ways the answer is NOT_OPERAND, and the formula is shown
-     * without a dot.
-     *
-     * <p>The switch has NO default arm on purpose: a new {@link MathNode} kind does not compile
-     * until somebody decides whether it is an operand. The kinds {@link #replace} refuses are
-     * decided here as well, although no substitution reaches them today.
+     * Whether the right delimiter closes the fence. A bar does so only against a bar on the
+     * left ({@code \left.A\right|x} is a condition), and {@code \left.a\right/} divides.
      */
-    private static RightEdge rightEdge(MathNode node, double gap) {
-        return switch (node) {
-            case Atom a -> atomEdge(a);
-            case MathList ml -> rightEdge(ml.items(), gap);
-            case SupSub s -> scriptedEdge(s);
-            case Fraction f -> isDerivative(f) ? RightEdge.NOT_OPERAND : RightEdge.OPERAND;
-            case Radical r -> RightEdge.OPERAND;
-            case Fenced fe -> fencedEdge(fe);
-            case Colored c -> rightEdge(c.body(), gap);
-            case Boxed b -> valueEdge(b.body());
-            // Set over its neighbours, often as a label; it is not a factor in the row.
-            case MathNode.Lap l -> RightEdge.NOT_OPERAND;
-            // Without width it is a strut. With width it is a gap of unknown size.
-            case Phantom p -> p.keepWidth() ? RightEdge.NOT_OPERAND : RightEdge.UNSEEN;
-            case MathNode.Spacing sp -> RightEdge.UNSEEN;
-            case MathNode.MiddleDelim md -> RightEdge.NOT_OPERAND;
-            // The row decides about a closing one (see closesGroup).
-            case MathNode.SizedDelim sd -> RightEdge.NOT_OPERAND;
-            // `\sin x` applies a function; it is not a product. `\bmod` is this kind too.
-            case MathNode.OperatorName on -> RightEdge.NOT_OPERAND;
-            // The node does not say whether it was \text or \mathrm, a word or a symbol.
-            case MathNode.TextRun tr -> RightEdge.NOT_OPERAND;
-
-            // From here on: kinds `replace` refuses.
-            case MathNode.BigOperator bo -> RightEdge.NOT_OPERAND;
-            case MathNode.ClassOverride co -> classOverrideEdge(co);
-            case MathNode.Cancel ca -> rightEdge(ca.body());
-            case MathNode.Negated ne -> rightEdge(ne.body());
-            case MathNode.Accent ac -> rightEdge(ac.base());
-            case MathNode.StyleSwitch ss -> rightEdge(ss.body());
-            case MathNode.StyledMath sm -> rightEdge(sm.body());
-            // A tagged equation is a whole display, not a factor.
-            case MathNode.Tagged ta -> RightEdge.NOT_OPERAND;
-            case MathNode.Matrix ma -> matrixEdge(ma);
-            case MathNode.BorderMatrix bm -> RightEdge.OPERAND;
-            case MathNode.Stack st -> st.kind() == MathNode.StackKind.STACKREL
-                ? RightEdge.NOT_OPERAND : rightEdge(st.base());
-            case MathNode.XArrow xa -> RightEdge.NOT_OPERAND;
-            case MathNode.CdArrow cd -> RightEdge.NOT_OPERAND;
-        };
-    }
-
-    /**
-     * An atom that is not directly before the factor. Class ORD is not enough here: a bar, a
-     * colon, a quantifier, a differential sign and a period have it too, and after a space or
-     * inside a box they are separators or prefixes.
-     */
-    private static RightEdge atomEdge(Atom a) {
-        if (a.codePoint() == '!' && a.mathClass() == MathClass.ORD) {
-            return RightEdge.UNSEEN;                // postfix: `n!\,x` is asked about n
-        }
-        return a.mathClass() == MathClass.ORD && isValueSymbol(a.codePoint())
-            ? RightEdge.OPERAND : RightEdge.NOT_OPERAND;
-    }
-
-    /**
-     * Letters, digits and infinity. Not among them: letters of a script that writes words, not
-     * variables; the real and imaginary part signs; and capital Delta, which are prefixes.
-     */
-    private static boolean isValueSymbol(int cp) {
-        return switch (cp) {
-            case 0x221E -> true;                    // infinity
-            case 0x211C, 0x2111 -> false;           // \Re \Im
-            // \Delta, plain and in the five mathematical alphabets
-            case 0x0394, 0x1D6AB, 0x1D6E5, 0x1D71F, 0x1D759, 0x1D793 -> false;
-            default -> Character.isLetterOrDigit(cp) && switch (Character.UnicodeScript.of(cp)) {
-                case LATIN, GREEK, COMMON -> true;  // COMMON: digits and the math alphabets
-                default -> false;
-            };
-        };
-    }
-
-    private static boolean isQuantifier(MathNode node) {
-        return node instanceof Atom a
-            && (a.codePoint() == 0x2200 || a.codePoint() == 0x2203 || a.codePoint() == 0x2204);
-    }
-
-    /**
-     * A script belongs to its base: {@code a^2} is an operand, {@code \sin^2} a function name.
-     * A closing bracket that carries a script ends something, and so does a bar with a
-     * superscript ({@code |a|^2}). A bar with only a subscript can also be a condition
-     * ({@code A|_{B}x}), and a script on an empty base may belong to what follows
-     * ({@code {}^{14}x}); neither is an operand.
-     */
-    private static RightEdge scriptedEdge(SupSub s) {
-        MathNode base = s.base();
-        boolean raised = s.sup() != null;
-        if (base instanceof Atom a && (a.mathClass() == MathClass.CLOSE
-                || (raised && a.mathClass() == MathClass.ORD && isBar(a.codePoint())))) {
-            return RightEdge.OPERAND;
-        }
-        if (base instanceof MathNode.SizedDelim sd && sd.mathClass() != MathClass.OPEN
-                && sd.mathClass() != MathClass.REL
-                && ((raised && isBar(sd.delimCp())) || isClosingGlyph(sd.delimCp()))) {
-            return RightEdge.OPERAND;
-        }
-        if (raised && base instanceof Fenced fe && !fe.hasLeft() && isBar(fe.rightDelim())) {
-            return valueEdge(fe.body());            // an evaluation bar with its limits
-        }
-        if (base instanceof Atom a && a.codePoint() == '!') {
-            return RightEdge.UNSEEN;
-        }
-        return valueEdge(base);
-    }
-
-    /** OPERAND only for a body that ends in an operand and is not itself a relation. */
-    private static RightEdge valueEdge(MathNode body) {
-        boolean relation = body instanceof MathList ml && ml.items().stream()
-            .anyMatch(item -> item instanceof Atom a && a.mathClass() == MathClass.REL);
-        return !relation && rightEdge(body) == RightEdge.OPERAND
-            ? RightEdge.OPERAND : RightEdge.NOT_OPERAND;
-    }
-
-    /**
-     * {@code \left..\right} by the glyph on its right. A bracket closes a group. A bar does so
-     * only against the same bar on the left: {@code \left.A\right|x} is a condition. A slash,
-     * an arrow and an opening bracket close nothing. {@code \right.} draws nothing.
-     */
-    private static RightEdge fencedEdge(Fenced fe) {
-        if (!fe.hasRight()) {
-            return valueEdge(fe.body());
-        }
-        if (isBar(fe.rightDelim())) {
-            return fe.leftDelim() == fe.rightDelim() ? RightEdge.OPERAND : RightEdge.NOT_OPERAND;
-        }
-        return isClosingGlyph(fe.rightDelim())
-                && (fe.hasLeft() || rightEdge(fe.body()) == RightEdge.OPERAND)
-            ? RightEdge.OPERAND : RightEdge.NOT_OPERAND;
-    }
-
-    /** {@code |} and the double bar, the delimiters that look the same on both sides. */
-    private static boolean isBar(int cp) {
-        return cp == '|' || cp == 0x2016;
-    }
-
-    private static boolean isClosingGlyph(int cp) {
-        return switch (cp) {
+    private static boolean closes(Fenced fe) {
+        return switch (fe.rightDelim()) {
             case ')', ']', '}', 0x27E9, 0x230B, 0x2309 -> true; // and angle, floor, ceiling
+            case '|', 0x2016 -> fe.leftDelim() == fe.rightDelim();
             default -> false;
         };
     }
 
-    private static boolean isOpeningGlyph(int cp) {
-        return switch (cp) {
-            case '(', '[', '{', 0x27E8, 0x230A, 0x2308 -> true; // and angle, floor, ceiling
-            default -> false;
-        };
-    }
-
-    /**
-     * 1 for a delimiter that closes, -1 for one that opens, 0 for anything else. The class
-     * says it, except for a plain {@code \big}, which has class ORD on both sides: there the
-     * glyph does. A sized slash or arrow is 0 whatever its class.
-     */
-    private static int delimiterSide(MathNode node) {
-        if (node instanceof Atom a) {
-            return a.mathClass() == MathClass.CLOSE ? 1 : a.mathClass() == MathClass.OPEN ? -1 : 0;
-        }
-        if (node instanceof MathNode.SizedDelim sd) {
-            boolean closing = isClosingGlyph(sd.delimCp());
-            boolean opening = isOpeningGlyph(sd.delimCp());
-            if (!closing && !opening && !isBar(sd.delimCp())) {
-                return 0;
-            }
-            return switch (sd.mathClass()) {
-                case CLOSE -> 1;
-                case OPEN -> -1;
-                case ORD -> closing ? 1 : opening ? -1 : 0;
-                case REL, BIN, OP, PUNCT, INNER -> 0;
-            };
-        }
-        return 0;
-    }
-
-    /**
-     * Whether the closing delimiter at {@code index} has its opening one in the same row. A bar
-     * needs the same bar: {@code P\bigl(A\bigr|x\bigr)} is a condition.
-     */
-    private static boolean closesGroup(List<MathNode> items, int index) {
-        int glyph = delimiterGlyph(items.get(index));
-        int depth = 1;
-        for (int j = index - 1; j >= 0; j--) {
-            if (!isBar(glyph) || delimiterGlyph(items.get(j)) == glyph) {
-                depth += delimiterSide(items.get(j));
-                if (depth == 0) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private static int delimiterGlyph(MathNode node) {
-        return switch (node) {
-            case Atom a -> a.codePoint();
-            case MathNode.SizedDelim sd -> sd.delimCp();
-            default -> Fenced.NULL_DELIMITER;
-        };
-    }
-
-    /**
-     * {@code \frac{d}{dt}} and its kin apply to what follows, as {@code \sin} does: a bare
-     * differential sign over a denominator that starts with one. {@code \frac{dy}{dt}} is a value.
-     */
+    /** {@code \frac{d}{dt}} applies to what follows, as {@code \sin} does. */
     private static boolean isDerivative(Fraction f) {
-        return isDifferential(f.numerator()) && f.denominator() instanceof MathList ml
-            && ml.items().size() > 1 && isDifferential(ml.items().get(0));
-    }
-
-    private static boolean isDifferential(MathNode node) {
-        return switch (node) {
-            case Atom a -> a.codePoint() == 'd' || a.codePoint() == 0x2202;
-            case MathNode.TextRun tr -> tr.text().equals("d");
-            case SupSub s -> isDifferential(s.base());
-            default -> false;
-        };
-    }
-
-    /**
-     * An author's {@code \mathbin{a}} says "read this as an operator". The operand classes only
-     * change spacing, so there the body still answers: a braced {@code {+}} is a plus.
-     */
-    private static RightEdge classOverrideEdge(MathNode.ClassOverride co) {
-        RightEdge body = rightEdge(co.body());
-        if (body == RightEdge.UNSEEN) {
-            return RightEdge.UNSEEN;
-        }
-        return switch (co.forcedClass()) {
-            case ORD, CLOSE, INNER -> body;
-            case BIN, REL, OPEN, PUNCT, OP -> RightEdge.NOT_OPERAND;
-        };
-    }
-
-    /** A matrix is a value; rows of equations, stacked conditions and a diagram are not. */
-    private static RightEdge matrixEdge(MathNode.Matrix ma) {
-        return switch (ma.kind()) {
-            case MATRIX, SMALL, ARRAY, CASES -> RightEdge.OPERAND;
-            case SUBSTACK, ALIGN, GATHER, MULTLINE, CD -> RightEdge.NOT_OPERAND;
-        };
+        MathNode top = f.numerator() instanceof SupSub s ? s.base() : f.numerator();
+        return f.denominator() instanceof MathList ml && !ml.items().isEmpty()
+            && ml.items().get(0).equals(top)
+            && (top instanceof MathNode.TextRun
+                || top instanceof Atom a && "d\u2202\u03B4".indexOf(a.codePoint()) >= 0);
     }
 
     /**

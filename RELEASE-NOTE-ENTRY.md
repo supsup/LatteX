@@ -100,18 +100,8 @@ below are kept verbatim as their branches wrote them.
 ### confluence/negative-after-a-compound-operand
 
 - **`substitute` keeps the product before a negative value** (plan 9feedb16). With `x=-3`,
-  `\sqrt{2}x`, `\frac{1}{2}x`, `\left(a\right)x`, `\boxed{a}x` and `a^2x` were shown as
-  `\sqrt{2}-3` and so on: a subtraction, where the formula multiplies. They now show
-  `\sqrt{2} \cdot -3`, as `ax` already did, also when a part is coloured, after a closing
-  `\bigr)`, and across `\,`, `\:` or an empty group (`a\,x`, `a{}x`). Scripted letters are
-  read as factors like the plain ones: `d^2x` and `f^{-1}x` get the dot that `dx` and `fx`
-  already had, and so does `|a|^2x`. `1/x` and
-  `G\backslash x` lose a wrong dot: `1/-3`. Positive values and `unfold` are unchanged.
-- Limits. A plain bar or a colon directly before the variable still gets a dot, as before
-  (`|x|`, `f:x`; not `\left|x\right|`, `\lvert x\rvert` or `f\colon x`). Where the formula
-  does not show whether a product is meant, no dot is added, as before: after upright text
-  (`\mathrm{e}x`, `\text{2}x`), a plain `\big|a\big|`, `\mathrlap{a}`, an empty base with a
-  script (`a{}^2x`), a bar with only a subscript (`|a|_2x`), and a script on a sign such as
-  `\nabla^2x`; nor inside a group that starts with a space (`a{\,x}`). Only `\,` and `\:`
-  are looked through: a space from `\;` on, or two narrow ones, can separate two formulas
-  (`a=1\;x>0`), so `\sqrt{2}\;x` still shows `\sqrt{2}\;-3`.
+  `\sqrt{2}x`, `\frac{1}{2}x`, `\left(a\right)x`, `\boxed{a}x` and `a^2x`, coloured or not,
+  were shown as `\sqrt{2}-3` and so on, a subtraction; they now show `\sqrt{2} \cdot -3`, as
+  `ax` already did. After an operator, a function name or `\frac{d}{dt}` no dot is added, and
+  positive values and `unfold` are unchanged. The product is still lost when a space stands
+  before the variable (`a\,x`, `|a|\,x`) and after a `\big` delimiter (`\bigl(a\bigr)x`).
