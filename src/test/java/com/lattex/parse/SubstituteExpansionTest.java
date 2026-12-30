@@ -447,6 +447,8 @@ class SubstituteExpansionTest {
         assertAsOnMain("\\frac{D}{Dt}x", "\\frac{D}{Dt}-3");
         assertAsOnMain("\\frac{\\mathrm{d}}{\\mathrm{d}x}x", "\\frac{\\mathrm{d}}{\\mathrm{d}-3}-3");
         assertAsOnMain("\\frac{d}{d\\ln x}x", "\\frac{d}{d\\ln-3}-3");
+        assertAsOnMain("\\frac{d}{d\\log_{10}x}x", "\\frac{d}{d\\log_{10}-3}-3");
+        assertAsOnMain("\\frac{d}{d\\sin^2x}x", "\\frac{d}{d\\sin^2-3}-3");
         assertAsOnMain("\\frac{d}{d\\,x}x", "\\frac{d}{d\\,-3}-3");
         assertAsOnMain("\\frac{d}{dx}x", "\\frac{d}{d \\cdot -3}-3");
         assertProduct("\\frac{dy}{dt}", -3);

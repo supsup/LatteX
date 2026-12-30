@@ -391,8 +391,7 @@ final class AtomSubstitution {
                 depth += a.mathClass() == MathClass.OPEN ? 1 : a.mathClass() == MathClass.CLOSE ? -1 : 0;
                 separated |= depth == 0 && afterOperand && separates(a);
             }
-            afterOperand = !(item instanceof MathNode.Spacing || item instanceof MathNode.TextRun
-                || item instanceof MathNode.OperatorName) && (a == null || a.codePoint() != CDOT_CODEPOINT);
+            afterOperand = endsWithMultiplicand(List.of(item)); // as before a dot of this pass
         }
         return !separated;
     }
