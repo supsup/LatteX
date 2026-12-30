@@ -329,7 +329,8 @@ final class AtomSubstitution {
             case MathList ml -> !ml.items().isEmpty() && !isSign(ml.items().get(ml.items().size() - 1))
                 && ml.items().stream().allMatch(i -> isPlain(i, inside) || inside && isSign(i));
             case SupSub s -> isPlain(s.base(), inside)
-                && (s.sup() == null || isPlain(s.sup(), inside) && !isWord(s.sup()))
+                && (s.sup() == null || isPlain(s.sup(), inside) && letters(s.sup()) < 2
+                    && !startsWithSign(s.sup()))
                 && (s.sub() == null || isPlain(s.sub(), inside));
             case Radical r -> isPlain(r.radicand(), true) && (r.index() == null || isPlain(r.index(), true));
             // Without a rule it is a stack of two lines, a value only in the brackets of \binom.
@@ -348,10 +349,34 @@ final class AtomSubstitution {
         };
     }
 
-    /** Two or more letters in a row: {@code n^{th}} is no power. {@code e^{at}} looks the same. */
-    private static boolean isWord(MathNode n) {
-        return n instanceof MathList ml && ml.items().size() > 1
-            && ml.items().stream().allMatch(i -> i instanceof Atom a && Character.isLetter(a.codePoint()));
+    /**
+     * How many letters a node holds, coloured or not, and 0 when it holds anything else. Two or
+     * more are a word: {@code n^{th}} is no power. {@code e^{at}} looks the same.
+     */
+    private static int letters(MathNode n) {
+        if (n instanceof Colored c) {
+            return letters(c.body());
+        }
+        if (n instanceof MathList ml) {
+            int sum = 0;
+            for (MathNode item : ml.items()) {
+                int one = letters(item);
+                if (one == 0) {
+                    return 0;
+                }
+                sum += one;
+            }
+            return sum;
+        }
+        return n instanceof Atom a && Character.isLetter(a.codePoint()) ? 1 : 0;
+    }
+
+    /** {@code f^{-1}} can name an inverse, also inside a parenthesis or a colour. */
+    private static boolean startsWithSign(MathNode n) {
+        if (n instanceof Colored c) {
+            return startsWithSign(c.body());
+        }
+        return n instanceof MathList ml ? !ml.items().isEmpty() && startsWithSign(ml.items().get(0)) : isSign(n);
     }
 
     /**
