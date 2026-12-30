@@ -366,6 +366,11 @@ class SubstituteExpansionTest {
             "positive: no dot");
         assertProduct("\\left|a\\right|", -3);
         assertProduct("\\left[a\\right]", -3);
+        assertProduct("\\left\\{a\\right\\}", -3);
+        assertProduct("\\left\\langle a\\right\\rangle", -3);
+        assertProduct("\\left\\lfloor a\\right\\rfloor", -3);
+        assertProduct("\\left\\lceil a\\right\\rceil", -3);
+        assertProduct("\\left\\|a\\right\\|", -3);
     }
 
     @Test
@@ -404,6 +409,8 @@ class SubstituteExpansionTest {
         assertEquals(parse("2^{2}3"), sub("2^2x", 3, 'x'), "positive: no dot");
         assertProduct("2^2", -3);
         assertProduct("a_1^2", -3);
+        assertProduct("a_1", -3);
+        assertProduct("(a+b)_2", -3);
         assertProduct("(a+b)^2", -3);
         assertProduct("\\left(a\\right)^2", -3);
     }
@@ -437,9 +444,12 @@ class SubstituteExpansionTest {
         assertAsOnMain("\\frac{\\partial^2}{\\partial t^2}x", "\\frac{\\partial^2}{\\partial t^2}-3");
         assertAsOnMain("\\frac{\\mathrm{d}}{\\mathrm{d}t}x", "\\frac{\\mathrm{d}}{\\mathrm{d}t}-3");
         assertAsOnMain("\\frac{\\delta}{\\delta\\phi}x", "\\frac{\\delta}{\\delta\\phi}-3");
+        assertAsOnMain("\\frac{D}{Dt}x", "\\frac{D}{Dt}-3");
         assertAsOnMain("\\frac{d}{dx}x", "\\frac{d}{d \\cdot -3}-3");
         assertProduct("\\frac{dy}{dt}", -3);
         assertProduct("\\frac{d}{2}", -3);
+        assertProduct("\\frac{d}{2a}", -3);
+        assertProduct("\\frac{\\mathrm{e}}{\\mathrm{e}+1}", -3);
         assertProduct("\\frac{a}{a+b}", -3);
     }
 
@@ -546,6 +556,7 @@ class SubstituteExpansionTest {
             {"\\left.\\frac{d}{dt}\\right|_{t=0}x", "\\left.\\frac{d}{dt}\\right|_{t=0}-3"},
             {"\\exists^!x", "\\exists^!-3"},
             {"\\nabla^2x", "\\nabla^2-3"},
+            {"\\log_2x", "\\log_2-3"},
             {"\\partial_tx", "\\partial_t-3"},
             // frames and overlaps that are not factors
             {"\\boxed{+}x", "\\boxed{+}-3"},
@@ -570,13 +581,12 @@ class SubstituteExpansionTest {
     void whatThePlanLeavesAsItWas() {
         // Not right, and not changed: the same text as base 15b445a22. Red when the pass starts
         // to look past a space or an empty group, or takes a sized delimiter, a bar with a
-        // script, a subscript alone or an upright letter for an operand.
+        // script or an upright letter for an operand.
         assertAsOnMain("a\\,x", "a\\,-3");
         assertAsOnMain("\\sqrt{2}\\;x", "\\sqrt{2}\\;-3");
         assertAsOnMain("a{}x", "a{}-3");
         assertAsOnMain("\\bigl(a\\bigr)x", "\\bigl(a\\bigr)-3");
         assertAsOnMain("|a|^2x", "|a|^2-3");
-        assertAsOnMain("a_1x", "a_1-3");
         assertAsOnMain("\\mathrm{e}x", "\\mathrm{e}-3");
         // A slash, a bar and a colon are ORD atoms, so these have a dot too many.
         assertAsOnMain("1/x", "1/ \\cdot -3");

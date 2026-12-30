@@ -316,8 +316,8 @@ final class AtomSubstitution {
     /**
      * Whether a node that ends in no baseline atom is an operand all the same.
      *
-     * <p>Yes only where the node itself shows it. A space, a {@code \big} delimiter, a bar or a
-     * word before the variable can as well separate two formulas, so those stay without a dot.
+     * <p>Yes only where the node itself shows it. A space, a {@code \big} delimiter, a bar with
+     * a script or a word can as well separate two formulas, so those stay without a dot.
      * There is no default arm: a new {@link MathNode} kind must be decided here to compile.
      */
     private static boolean isCompoundOperand(MathNode n) {
@@ -326,7 +326,7 @@ final class AtomSubstitution {
             case Fraction f -> !isDerivative(f);
             case Fenced fe -> closes(fe);
             case Boxed b -> endsWithMultiplicand(List.of(b.body()));
-            case SupSub s -> s.sup() != null && isScriptedOperand(s.base());
+            case SupSub s -> isScriptedOperand(s.base());
             case Colored c -> isCompoundOperand(c.body());
             case MathList ml -> !ml.items().isEmpty()
                 && isCompoundOperand(ml.items().get(ml.items().size() - 1));
@@ -340,7 +340,7 @@ final class AtomSubstitution {
         };
     }
 
-    /** {@code a^2}, {@code (a)^2}, {@code \sqrt{2}^2}; not {@code \nabla^2}, {@code {}^2}. */
+    /** {@code a^2}, {@code a_1}, {@code (a)^2}, {@code \sqrt{2}^2}; not {@code \nabla^2}, {@code {}^2}. */
     private static boolean isScriptedOperand(MathNode base) {
         Atom tail = trailingAtom(base);
         return tail == null ? isCompoundOperand(base)
@@ -362,10 +362,11 @@ final class AtomSubstitution {
     /** {@code \frac{d}{dt}} applies to what follows, as {@code \sin} does. */
     private static boolean isDerivative(Fraction f) {
         MathNode top = f.numerator() instanceof SupSub s ? s.base() : f.numerator();
-        return f.denominator() instanceof MathList ml && !ml.items().isEmpty()
-            && ml.items().get(0).equals(top)
-            && (top instanceof MathNode.TextRun
-                || top instanceof Atom a && "d\u2202\u03B4".indexOf(a.codePoint()) >= 0);
+        String letter = top instanceof Atom a ? Character.toString(a.codePoint())
+            : top instanceof MathNode.TextRun tr ? tr.text() : "";
+        return letter.length() == 1 && "dD\u2202\u03B4".contains(letter)
+            && f.denominator() instanceof MathList ml && !ml.items().isEmpty()
+            && ml.items().get(0).equals(top);
     }
 
     /**
