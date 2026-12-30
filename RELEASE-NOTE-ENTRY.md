@@ -102,10 +102,13 @@ below are kept verbatim as their branches wrote them.
 - **`substitute` keeps the product before a negative value** (plan 9feedb16). With `x=-3`,
   `\sqrt{2}x`, `\frac{1}{2}x`, `\left(a\right)x`, `\boxed{a}x` and `a^2x` were shown as
   `\sqrt{2}-3` and so on: a subtraction, where the formula multiplies. They now show
-  `\sqrt{2} \cdot -3`, as `ax` already did, also when the variable or the factor before it is
-  coloured, and when a space narrower than `\quad` or an empty group stands between them
-  (`a\,x`, `a{}x`). After an operator, a relation, an opening delimiter, a comma, a word or a
-  function name (`\sin x`) the minus stays a sign and no dot is added. A slash now counts as
-  an operator there: `1/x` shows `1/-3`, where it showed `1/ \cdot -3`. Positive values and
-  `unfold` are unchanged. Limit: a plain bar is still read as the end of an operand, so `|x|`
-  shows a dot after its first bar; `\left|x\right|` and `\lvert x\rvert` do not.
+  `\sqrt{2} \cdot -3`, as `ax` already did, also when a part is coloured, after a closing
+  `\bigr)`, and across a narrow space or an empty group (`a\,x`, `a{}x`). `1/x` and
+  `G\backslash x` lose a wrong dot: `1/-3`. Positive values and `unfold` are unchanged.
+- Limits. A plain bar or a colon directly before the variable still gets a dot, as before
+  (`|x|`, `f:x`; not `\left|x\right|`, `\lvert x\rvert` or `f\colon x`). Where the formula
+  does not show whether a product is meant, no dot is added, as before: after upright text
+  (`\mathrm{e}x`, `\text{2}x`), a plain `\big|a\big|`, `\mathrlap{a}`, an empty base with a
+  script (`a{}^2x`), and a script on a sign such as `\nabla^2x`; nor inside a group that
+  starts with a space (`a{\,x}`). Spaces narrower than `\quad` in total do not separate, so
+  `a=1\;x>0` is read as a product; write `\quad` or a comma.
