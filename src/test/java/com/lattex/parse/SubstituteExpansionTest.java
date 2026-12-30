@@ -335,7 +335,7 @@ class SubstituteExpansionTest {
 
     @Test
     void aNegativeAfterARadicalKeepsTheProduct() {
-        // Red when the Radical arm of isCompoundOperand says no.
+        // Red when the Radical arm of isPlain says no.
         assertKind(MathNode.Radical.class, "\\sqrt{2}");
         assertEquals(parse("\\sqrt{2} \\cdot -3"), sub("\\sqrt{2}x", -3, 'x'));
         assertNotEquals(parse("\\sqrt{2}-3"), sub("\\sqrt{2}x", -3, 'x'),
@@ -345,7 +345,7 @@ class SubstituteExpansionTest {
 
     @Test
     void aNegativeAfterAFractionKeepsTheProduct() {
-        // Red when the Fraction arm of isCompoundOperand says no.
+        // Red when the Fraction arm of isPlain says no.
         assertKind(MathNode.Fraction.class, "\\frac{1}{2}");
         assertEquals(parse("\\frac{1}{2} \\cdot -3"), sub("\\frac{1}{2}x", -3, 'x'));
         assertNotEquals(parse("\\frac{1}{2}-3"), sub("\\frac{1}{2}x", -3, 'x'),
@@ -355,7 +355,7 @@ class SubstituteExpansionTest {
 
     @Test
     void aNegativeAfterALeftRightFenceKeepsTheProduct() {
-        // Red when the Fenced arm of isCompoundOperand says no. The kind matters:
+        // Red when the Fenced arm of isPlain says no. The kind matters:
         // `(a)` is three atoms, whose `)` was guarded before; only \left..\right is a Fenced.
         assertKind(MathNode.Fenced.class, "\\left(a\\right)");
         assertKind(MathNode.MathList.class, "(a)");
@@ -364,18 +364,18 @@ class SubstituteExpansionTest {
             "revert-provable: unguarded this is a subtraction");
         assertEquals(parse("\\left(2\\right)3"), sub("\\left(2\\right)x", 3, 'x'),
             "positive: no dot");
-        assertProduct("\\left|a\\right|", -3);
-        assertProduct("\\left[a\\right]", -3);
-        assertProduct("\\left\\{a\\right\\}", -3);
-        assertProduct("\\left\\langle a\\right\\rangle", -3);
-        assertProduct("\\left\\lfloor a\\right\\rfloor", -3);
-        assertProduct("\\left\\lceil a\\right\\rceil", -3);
-        assertProduct("\\left\\|a\\right\\|", -3);
+        assertNoDot("\\left|a\\right|");
+        assertNoDot("\\left[a\\right]");
+        assertNoDot("\\left\\{a\\right\\}");
+        assertNoDot("\\left\\langle a\\right\\rangle");
+        assertNoDot("\\left\\lfloor a\\right\\rfloor");
+        assertNoDot("\\left\\lceil a\\right\\rceil");
+        assertNoDot("\\left\\|a\\right\\|");
     }
 
     @Test
     void aNegativeAfterABoxKeepsTheProduct() {
-        // Red when the Boxed arm of isCompoundOperand says no.
+        // Red when the Boxed arm of isPlain says no.
         assertKind(MathNode.Boxed.class, "\\boxed{a}");
         assertEquals(parse("\\boxed{a} \\cdot -3"), sub("\\boxed{a}x", -3, 'x'));
         assertNotEquals(parse("\\boxed{a}-3"), sub("\\boxed{a}x", -3, 'x'),
@@ -385,7 +385,7 @@ class SubstituteExpansionTest {
 
     @Test
     void aNegativeAfterAColouredCompoundKeepsTheProduct() {
-        // Red when the Colored arm of isCompoundOperand says no.
+        // Red when the Colored arm of isPlain says no.
         MathNode left = parse("\\textcolor{red}{\\sqrt{2}}");
         assertEquals(MathNode.Radical.class,
             assertInstanceOf(MathNode.Colored.class, left).body().getClass());
@@ -401,7 +401,7 @@ class SubstituteExpansionTest {
 
     @Test
     void aNegativeAfterAScriptedBaseKeepsTheProduct() {
-        // Red when the SupSub arm of isCompoundOperand says no.
+        // Red when the SupSub arm of isPlain says no.
         assertKind(MathNode.SupSub.class, "a^2");
         assertEquals(parse("a^2 \\cdot -3"), sub("a^2x", -3, 'x'));
         assertNotEquals(parse("a^2-3"), sub("a^2x", -3, 'x'),
@@ -410,8 +410,8 @@ class SubstituteExpansionTest {
         assertProduct("2^2", -3);
         assertProduct("a_1^2", -3);
         assertProduct("a_1", -3);
-        assertProduct("(a+b)_2", -3);
-        assertProduct("(a+b)^2", -3);
+        assertNoDot("(a+b)_2");
+        assertNoDot("(a+b)^2");
         assertProduct("\\left(a\\right)^2", -3);
     }
 
@@ -430,7 +430,7 @@ class SubstituteExpansionTest {
 
     @Test
     void noProductAfterAFunctionName() {
-        // Red when OperatorName is an operand in isCompoundOperand.
+        // Red when OperatorName is an operand in isPlain.
         assertKind(MathNode.OperatorName.class, "\\sin");
         assertEquals(parse("\\sin-3"), sub("\\sin x", -3, 'x'), "an application, not a product");
         assertEquals(parse("\\sin^2-3"), sub("\\sin^2x", -3, 'x'), "...with a script too");
@@ -438,8 +438,8 @@ class SubstituteExpansionTest {
     }
 
     @Test
-    void aDerivativeOperatorAppliesAndADerivativeMultiplies() {
-        // Red when isDerivative is dropped, or says yes to every fraction with a d.
+    void aDerivativeStaysAsOnMain() {
+        // Red when a differential letter, upright text, a function name or a space is plain.
         assertAsOnMain("\\frac{d}{dt}x", "\\frac{d}{dt}-3");
         assertAsOnMain("\\frac{\\partial^2}{\\partial t^2}x", "\\frac{\\partial^2}{\\partial t^2}-3");
         assertAsOnMain("\\frac{\\mathrm{d}}{\\mathrm{d}t}x", "\\frac{\\mathrm{d}}{\\mathrm{d}t}-3");
@@ -451,29 +451,28 @@ class SubstituteExpansionTest {
         assertAsOnMain("\\frac{d}{d\\sin^2x}x", "\\frac{d}{d\\sin^2-3}-3");
         assertAsOnMain("\\frac{d}{d\\,x}x", "\\frac{d}{d\\,-3}-3");
         assertAsOnMain("\\frac{d}{dx}x", "\\frac{d}{d \\cdot -3}-3");
-        assertProduct("\\frac{dy}{dt}", -3);
-        assertProduct("\\frac{d}{2}", -3);
-        assertProduct("\\frac{d}{2a}", -3);
-        assertProduct("\\frac{\\mathrm{e}}{\\mathrm{e}+1}", -3);
+        assertNoDot("\\frac{dy}{dt}");
+        assertNoDot("\\frac{d}{2}");
+        assertNoDot("\\frac{d}{2a}");
+        assertNoDot("\\frac{\\mathrm{e}}{\\mathrm{e}+1}");
         assertProduct("\\frac{a}{a+b}", -3);
     }
 
     @Test
-    void aFractionWhoseDenominatorIsASumMultiplies() {
-        // Red when isDerivative asks only whether the denominator starts with the numerator.
-        assertProduct("\\frac{d}{d+1}", -3);
-        assertProduct("\\frac{d}{d-1}", -3);
-        assertProduct("\\frac{d}{dt+1}", -3);
-        assertProduct("\\frac{d}{d(t)+1}", -3);
-        assertProduct("\\frac{d^2}{d+1}", -3);
-        assertProduct("\\frac{D}{D+a}", -3);
-        assertProduct("\\frac{\\delta}{\\delta-1}", -3);
-        assertProduct("\\frac{d}{d/2}", -3);
-        assertProduct("\\frac{d}{d!}", -3);
+    void aFractionWithADifferentialStaysAsOnMain() {
+        // d/(d+1) is a number, but its parts do not show it: in doubt no dot, as on main.
+        assertNoDot("\\frac{d}{d+1}");
+        assertNoDot("\\frac{d}{d-1}");
+        assertNoDot("\\frac{d}{dt+1}");
+        assertNoDot("\\frac{d}{d(t)+1}");
+        assertNoDot("\\frac{d^2}{d+1}");
+        assertNoDot("\\frac{D}{D+a}");
+        assertNoDot("\\frac{\\delta}{\\delta-1}");
+        assertNoDot("\\frac{d}{d/2}");
+        assertNoDot("\\frac{d}{d!}");
         // Here x stands in the denominator too, and the pass puts its dot there.
-        assertSubstituted("\\frac{d}{dx+1}x", "\\frac{d}{d \\cdot -3+1} \\cdot -3");
-        assertProduct("\\frac{d}{d(t)^2+1}", -3);
-        // One product below: as before.
+        assertAsOnMain("\\frac{d}{dx+1}x", "\\frac{d}{d \\cdot -3+1}-3");
+        assertNoDot("\\frac{d}{d(t)^2+1}");
         assertAsOnMain("\\frac{d}{d(t+1)}x", "\\frac{d}{d(t+1)}-3");
         assertAsOnMain("\\frac{d}{d\\,t}x", "\\frac{d}{d\\,t}-3");
         assertAsOnMain("\\frac{d}{d(t-a)^2}x", "\\frac{d}{d(t-a)^2}-3");
@@ -584,28 +583,68 @@ class SubstituteExpansionTest {
         }
     }
 
-    /** The narrower answers still say yes to these. */
+    /** Built from letters, digits, scripts, roots, fractions and parentheses: a factor. */
     @Test
-    void whatIsSurelyAFactorKeepsItsDot() {
+    void whatIsBuiltFromPlainPartsIsAFactor() {
         for (String left : new String[] {
             "\\sqrt{2}",
+            "\\sqrt{a+b}",
             "\\frac{1}{2}",
+            "\\frac{a}{b+1}",
             "\\left(a\\right)",
+            "\\left(a+b\\right)",
             "\\boxed{a}",
-            "\\boxed{ab}",
-            "\\boxed{\\textcolor{red}{a}}",
-            "\\boxed{\\frac{1}{2}}",
             "a^2",
-            "f^{-1}",
-            "a_{i=1}",
-            "A^{\\mathrm{T}}",
-            "\\frac{d}{d+1}",
-            "\\frac{d}{dt+1}",
-            "\\frac{dy}{dt}",
+            "a_1",
+            "\\boxed{12}",
+            "\\sqrt[3]{a}",
+            "\\sqrt{a-b}",
+            "\\sqrt{a\\cdot b}",
+            "\\frac{a}{a^{n+1}}",
+            "\\left(-a\\right)",
+            "\\left(a\\right)^2",
+            "\\alpha^2",
             "\\binom{n}{k}",
-            "(a+b)^2",
+            "\\sqrt{\\frac{\\textcolor{red}{a}}{2}}",
         }) {
             assertDot(left);
+            assertDot("\\textcolor{red}{" + left + "}");
+        }
+    }
+
+    /** One part that is not plain, and the node stays without a dot. Many of these are products. */
+    @Test
+    void onePartThatIsNotPlainLeavesItAsOnMain() {
+        for (String left : new String[] {
+            "f^{-1}",
+            "a^{n+1}",
+            "f'",
+            "A^{\\mathrm{T}}",
+            "a_{i=1}",
+            "{a+b}^2",
+            "\\boxed{ab}",
+            "\\boxed{a+b}",
+            "\\boxed{\\textcolor{red}{a}}",
+            "\\boxed{\\frac{1}{2}}",
+            "\\boxed{d}",
+            "\\frac{1}{\\Delta t}",
+            "\\frac{\\partial f}{\\partial t}",
+            "\\sqrt{2.5}",
+            "\\sqrt{a\\,b}",
+            "\\sqrt{(a)}",
+            "\\sqrt{|a|}",
+            "\\frac{a/b}{2}",
+            "\\left(a,b\\right)",
+            "\\left[a\\right)",
+            "\\left(a\\right]",
+            "\\left(a+\\right)",
+            "\\sqrt{\\sin a}",
+            "\\sqrt{\\phantom{a}}",
+            "\\genfrac{}{}{0pt}{}{a}{b}",
+            "\\mathbf{d}^2",
+            "\\hbar^2",
+        }) {
+            assertNoDot(left);
         }
     }
 
@@ -799,10 +838,6 @@ class SubstituteExpansionTest {
     private static void assertDot(String left) {
         assertProduct(left, -3);
         assertEquals(parse(left + " 3"), sub(left + " x", 3, 'x'), left);
-    }
-
-    private static void assertSubstituted(String latex, String expected) {
-        assertEquals(parse(expected), sub(latex, -3, 'x'), latex);
     }
 
     private static void assertAsOnMain(String latex, String expected) {

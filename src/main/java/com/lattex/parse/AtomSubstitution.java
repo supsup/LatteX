@@ -10,10 +10,8 @@ import com.lattex.parse.MathNode.MathList;
 import com.lattex.parse.MathNode.Phantom;
 import com.lattex.parse.MathNode.Radical;
 import com.lattex.parse.MathNode.SupSub;
-import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Predicate;
 
 /**
  * The tree transform shared by the <strong>numeric-substitution family</strong>: replace
@@ -252,7 +250,7 @@ final class AtomSubstitution {
      *
      * <p>A {@link SupSub} carrying a script contributes nothing here: the script is raised or
      * lowered, so the node's last rendered glyph is not on the baseline and cannot collide with
-     * a following one. {@code null} does not mean "no operand": see {@link #endsWithCompound}.
+     * a following one. {@code null} does not mean "no operand": see {@link #isPlain}.
      */
     private static Atom trailingAtom(MathNode n) {
         return switch (n) {
@@ -308,7 +306,7 @@ final class AtomSubstitution {
         MathNode last = out.get(out.size() - 1);
         Atom tail = trailingAtom(last);
         if (tail == null) {
-            return endsWithCompound(out);
+            return isPlain(last, false);
         }
         return tail.mathClass() != MathClass.BIN && tail.mathClass() != MathClass.REL
             && tail.mathClass() != MathClass.OPEN && tail.mathClass() != MathClass.PUNCT
@@ -316,36 +314,30 @@ final class AtomSubstitution {
     }
 
     /**
-     * Whether a row that ends in no baseline atom ends in an operand all the same.
-     *
-     * <p>THE RULE for everything below: yes only where the tree shows a factor. In doubt the
-     * answer is no, and the formula stays as it was, without a dot (Lattice, chat 58461).
-     */
-    private static boolean endsWithCompound(List<MathNode> row) {
-        if (row.isEmpty()) {
-            return false;
-        }
-        MathNode last = row.get(row.size() - 1);
-        return last instanceof SupSub s && s.base() instanceof Atom a && a.codePoint() == ')'
-            ? isSettled(s) && !hasWordExponent(s) && closesValue(row)
-            : isCompoundOperand(last);
-    }
-
-    /**
-     * Whether one node is an operand by itself. A space, a {@code \big} delimiter, a bar with a
-     * script or a word can as well separate two formulas. There is no default arm: a new
+     * Whether a node is built from plain parts only, so that it is surely a factor:
+     * {@code \sqrt{a+b}}, {@code \frac{1}{2}}, {@code \left(a\right)}, {@code a^2}. Everything
+     * else says no and stays without a dot, as it was: a derivative, an operator, a relation or
+     * a remark could be meant (Lattice, chat 58461). There is no default arm: a new
      * {@link MathNode} kind must be decided here to compile.
+     *
+     * @param inside whether a radical, a fraction or a parenthesis holds the node; only there
+     *     may a row have a plus, a minus or a dot between its parts
      */
-    private static boolean isCompoundOperand(MathNode n) {
+    private static boolean isPlain(MathNode n, boolean inside) {
         return switch (n) {
-            case Radical r -> isSettled(r);
-            case Fraction f -> f.hasRule() && isSettled(f); // without a rule it is a stack of lines
-            case Fenced fe -> closes(fe) && isSettled(fe) && isWhole(fe.body());
-            case Boxed b -> isPlainValue(b.body());
-            case SupSub s -> isSettled(s) && !hasWordExponent(s) && isScriptedOperand(s.base());
-            case Colored c -> isCompoundOperand(c.body());
-            case MathList ml -> endsWithCompound(ml.items());
-            case Atom _, Phantom _, MathNode.Lap _, MathNode.Spacing _, MathNode.MiddleDelim _,
+            case Atom a -> isPlainLetter(a.codePoint());
+            case MathList ml -> !ml.items().isEmpty() && !isSign(ml.items().get(ml.items().size() - 1))
+                && ml.items().stream().allMatch(i -> isPlain(i, inside) || inside && isSign(i));
+            case SupSub s -> isPlain(s.base(), inside) && (s.sup() == null || isPlain(s.sup(), inside))
+                && (s.sub() == null || isPlain(s.sub(), inside));
+            case Radical r -> isPlain(r.radicand(), true) && (r.index() == null || isPlain(r.index(), true));
+            // Without a rule it is a stack of two lines, a value only in the brackets of \binom.
+            case Fraction f -> (f.hasRule() || inside)
+                && isPlain(f.numerator(), true) && isPlain(f.denominator(), true);
+            case Fenced fe -> fe.leftDelim() == '(' && fe.rightDelim() == ')' && isPlain(fe.body(), true);
+            case Colored c -> isPlain(c.body(), inside);
+            case Boxed b -> isLetterOrNumber(b.body());
+            case Phantom _, MathNode.Lap _, MathNode.Spacing _, MathNode.MiddleDelim _,
                 MathNode.SizedDelim _, MathNode.OperatorName _, MathNode.TextRun _ -> false;
             // Kinds `replace` refuses, so no substituted tree holds them.
             case MathNode.BigOperator _, MathNode.ClassOverride _, MathNode.Cancel _,
@@ -355,218 +347,21 @@ final class AtomSubstitution {
         };
     }
 
-    /** {@code a^2}, {@code a_1}, {@code \sqrt{2}^2}; not {@code \nabla^2}, {@code d^2}, {@code {}^2}. */
-    private static boolean isScriptedOperand(MathNode base) {
-        Atom tail = trailingAtom(base);
-        return tail == null ? isCompoundOperand(base) : isFactorLetter(tail);
+    /** A digit, or a Latin or Greek letter that is no differential: not d, D, delta, Delta. */
+    private static boolean isPlainLetter(int cp) {
+        return (cp < 0x80 || cp >= 0x370 && cp < 0x400) && Character.isLetterOrDigit(cp)
+            && "dD\u03B4\u0394".indexOf(cp) < 0;
     }
 
-    /** {@code n^{\text{th}}} is a word, not a power; {@code A^{\mathrm{T}}} is a factor. */
-    private static boolean hasWordExponent(SupSub s) {
-        return s.sup() != null && holds(s.sup(), AtomSubstitution::isWord);
+    /** A plus, a minus or a binary dot. */
+    private static boolean isSign(MathNode n) {
+        return n instanceof Atom a && "+-\u2212\u22C5".indexOf(a.codePoint()) >= 0;
     }
 
-    /** Upright text of more than one letter: it can be a remark between two formulas. */
-    private static boolean isWord(MathNode n) {
-        return n instanceof MathNode.TextRun tr && tr.text().length() > 1;
-    }
-
-    /** Whether a fence holds a formula that is complete: no remark, no operator or comma at its end. */
-    private static boolean isWhole(MathNode body) {
-        MathNode ink = lastInk(body);
-        return ink != null && !holds(body, AtomSubstitution::isWord)
-            && !(ink instanceof Atom a && (a.mathClass() == MathClass.BIN || a.mathClass() == MathClass.OP
-                || a.mathClass() == MathClass.OPEN || a.mathClass() == MathClass.PUNCT));
-    }
-
-    /**
-     * Whether a box holds nothing but letters, digits and compound operands. A slash, a bar, a
-     * colon and a quantifier are ORD atoms, so the class of the last atom is no answer here.
-     */
-    private static boolean isPlainValue(MathNode body) {
-        return switch (body) {
-            case Atom a -> isFactorLetter(a);
-            case Colored c -> isPlainValue(c.body());
-            case MathList ml -> !ml.items().isEmpty()
-                && ml.items().stream().allMatch(AtomSubstitution::isPlainValue);
-            default -> isCompoundOperand(body);
-        };
-    }
-
-    /** A letter or digit, but no ideograph and no usual prefix: {@code d D \delta \Delta \Re \Im}. */
-    private static boolean isFactorLetter(Atom a) {
-        return Character.isLetterOrDigit(a.codePoint()) && !Character.isIdeographic(a.codePoint())
-            && !isPrefix(a) && !isDifferential(a) && !acts(a);
-    }
-
-    /**
-     * Whether the right delimiter closes the fence. A bar does so only against the same bar on
-     * the left ({@code \left.A\right|x} is a condition), and {@code \left.a\right/} divides.
-     */
-    private static boolean closes(Fenced fe) {
-        return switch (fe.rightDelim()) {
-            case ')', ']', '}', 0x27E9, 0x230B, 0x2309 -> fe.hasLeft(); // and angle, floor, ceiling
-            case '|', 0x2016 -> fe.leftDelim() == fe.rightDelim();
-            default -> false;
-        };
-    }
-
-    /**
-     * Whether the {@code (} of a row that ends in {@code )^2} is found and nothing between them
-     * acts or relates: {@code (\partial_t+1)^2x} applies. The look is short, so a long row stays linear.
-     */
-    private static boolean closesValue(List<MathNode> row) {
-        int depth = 1;
-        for (int i = row.size() - 2; i >= Math.max(0, row.size() - 66); i--) {
-            MathNode item = row.get(i);
-            if (!isSettled(item) || i == row.size() - 2 && isPrefix(lastInk(item))) {
-                return false;
-            }
-            depth -= bracketSide(item);
-            if (depth == 0) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** 1 for an opening bracket, -1 for a closing one, with or without a script; else 0. */
-    private static int bracketSide(MathNode n) {
-        return !((n instanceof SupSub s ? s.base() : n) instanceof Atom a) ? 0
-            : a.mathClass() == MathClass.OPEN ? 1 : a.mathClass() == MathClass.CLOSE ? -1 : 0;
-    }
-
-    /** Whether nothing in the node acts on what follows, and no relation makes it a statement. */
-    private static boolean isSettled(MathNode n) {
-        return !holds(n, m -> acts(m) || m instanceof Atom a && a.mathClass() == MathClass.REL);
-    }
-
-    /**
-     * Whether the node is, or ends in, a sign that acts on what follows: a partial, nabla,
-     * Delta, triangle or square, a derivative, or {@code \sin} at the end of a group.
-     */
-    private static boolean acts(MathNode n) {
-        return switch (n) {
-            case Atom a -> isOneOf(a.codePoint(), "\u2202\u2207\u0394\u2206\u25B3\u25A1");
-            case Fraction f -> isPrefix(lastInk(f.numerator())) || isPrefix(lastInk(f.denominator()))
-                || isDerivative(f);
-            case Radical r -> isPrefix(lastInk(r.radicand()));
-            case Fenced fe -> isPrefix(lastInk(fe.body()));
-            default -> false;
-        };
-    }
-
-    private static boolean isPrefix(MathNode n) {
-        return n instanceof MathNode.OperatorName
-            || n instanceof Atom a && (a.codePoint() == 0x211C || a.codePoint() == 0x2111); // \Re \Im
-    }
-
-    /**
-     * {@code \frac{d}{dt}} applies to what follows, as {@code \sin} does. A numerator that ends in
-     * a differential over a denominator that holds one is taken for a derivative, however it is
-     * coloured or grouped, unless the denominator is clearly a number.
-     */
-    private static boolean isDerivative(Fraction f) {
-        return isDifferential(lastInk(f.numerator()))
-            && holds(f.denominator(), AtomSubstitution::isDifferential) && !isNumber(f.denominator());
-    }
-
-    /** A {@code d}, {@code D} or delta in any alphabet; for a word, one anywhere in it. */
-    private static boolean isDifferential(MathNode n) {
-        return switch (n) {
-            case Atom a -> isOneOf(a.codePoint(), "dD\u03B4");
-            case MathNode.TextRun tr -> namesDifferential(tr.text());
-            case MathNode.OperatorName on -> namesDifferential(on.name());
-            case null, default -> false;
-        };
-    }
-
-    private static boolean namesDifferential(String word) {
-        return word.codePoints().anyMatch(cp -> isOneOf(cp, "dD\u03B4\u2202\u0394"));
-    }
-
-    /**
-     * Whether a denominator with a {@code d} is a number: {@code d+1}, {@code dt+1}, {@code d/2},
-     * {@code d!} (Lattice, chat 58222 and 58225). Only a row of plain atoms and scripted atoms can
-     * show it, with the {@code d} in front and no second one. The plus must stand outside brackets
-     * and right behind an operand: behind anything else a minus can be the sign of the negative
-     * value that this pass has put there.
-     */
-    private static boolean isNumber(MathNode denominator) {
-        if (!(denominator instanceof MathList ml) || ml.items().size() < 2) {
-            return false;
-        }
-        List<MathNode> items = ml.items();
-        if (!items.stream().allMatch(AtomSubstitution::isPlainItem)
-                || items.stream().skip(1).anyMatch(n -> holds(n, AtomSubstitution::isDifferential))) {
-            return false;
-        }
-        if (items.get(1) instanceof Atom a && (a.codePoint() == '/' || a.codePoint() == '!')) {
-            return true;
-        }
-        int depth = 0;
-        for (int i = 0; i < items.size() - 1; i++) {
-            if (depth == 0 && items.get(i) instanceof Atom a && isOneOf(a.codePoint(), "+-\u2212\u00B1\u2213")
-                    && endsWithMultiplicand(items.subList(0, i))) {
-                return true;
-            }
-            depth += bracketSide(items.get(i));
-        }
-        return false;
-    }
-
-    /** An atom, with or without scripts, or a space. A bar is none: it can hide a bracket. */
-    private static boolean isPlainItem(MathNode n) {
-        return switch (n) {
-            case Atom a -> !isOneOf(a.codePoint(), "|\u2016\u2223\u2225");
-            case MathNode.Spacing _ -> true;
-            case SupSub s -> s.base() instanceof Atom && isPlainItem(s.base());
-            default -> false;
-        };
-    }
-
-    /** Whether the sign is one of {@code signs}, also in a bold, italic or script alphabet. */
-    private static boolean isOneOf(int cp, String signs) {
-        String sign = Character.toString(cp);
-        return signs.contains(sign) || signs.contains(Normalizer.normalize(sign, Normalizer.Form.NFKC));
-    }
-
-    /** The last visible thing in a node, behind colour, frames, groups and scripts; or null. */
-    private static MathNode lastInk(MathNode n) {
-        return switch (n) {
-            case MathNode.Spacing _, Phantom _ -> null;
-            case Colored c -> lastInk(c.body());
-            case Boxed b -> lastInk(b.body());
-            case MathNode.Lap l -> lastInk(l.body());
-            case Fenced fe -> lastInk(fe.body());
-            case SupSub s -> lastInk(s.base());
-            case MathList ml -> {
-                MathNode ink = null;
-                for (int i = ml.items().size() - 1; i >= 0 && ink == null; i--) {
-                    ink = lastInk(ml.items().get(i));
-                }
-                yield ink;
-            }
-            default -> n;
-        };
-    }
-
-    /**
-     * Whether the test holds for the node or for anything visible in it. Scripts are left out:
-     * what stands in one does not reach the baseline ({@code a_{i=1}x} is a product).
-     */
-    private static boolean holds(MathNode n, Predicate<MathNode> test) {
-        return test.test(n) || switch (n) {
-            case MathList ml -> ml.items().stream().anyMatch(item -> holds(item, test));
-            case SupSub s -> holds(s.base(), test);
-            case Fraction f -> holds(f.numerator(), test) || holds(f.denominator(), test);
-            case Radical r -> holds(r.radicand(), test);
-            case Fenced fe -> holds(fe.body(), test);
-            case Colored c -> holds(c.body(), test);
-            case Boxed b -> holds(b.body(), test);
-            case MathNode.Lap l -> holds(l.body(), test);
-            default -> false;
-        };
+    private static boolean isLetterOrNumber(MathNode n) {
+        return n instanceof Atom a ? isPlainLetter(a.codePoint())
+            : n instanceof MathList ml && !ml.items().isEmpty()
+                && ml.items().stream().allMatch(i -> i instanceof Atom d && isDigit(d));
     }
 
     /**
