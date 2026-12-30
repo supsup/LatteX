@@ -144,6 +144,7 @@ below are kept verbatim as their branches wrote them.
   `ax` already did. The same holds, coloured or not, after `\sqrt{a+b}`, `\frac{1}{2}`,
   `\frac{a}{b+1}`, `\left(a+b\right)`, `\boxed{a}`, `a^2` and `a_1`: roots, fractions,
   `\left(…\right)` and scripts built from plain letters and digits. Not plain in this
-  sense are `d`, `D`, `\delta`, `\Delta`, `\nabla`, `\partial`, `\Sigma`, `\Pi`, bold letters
-  and an exponent of several letters (`n^{th}`, `e^{at}`). Everything else is as before. Known remainder: `\frac{d}{d+1}x` is a
+  sense are `d`, `D`, `\delta`, `\Delta`, `\nabla`, `\partial`, `\Sigma`, `\Pi`, letters in
+  a bold, calligraphic or double-struck style, `\hbar`, and an exponent of several letters
+  (`n^{th}`, `e^{at}`). Everything else is as before. Known remainder: `\frac{d}{d+1}x` is a
   real product and still loses it, as before.
