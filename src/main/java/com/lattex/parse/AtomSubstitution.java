@@ -317,8 +317,8 @@ final class AtomSubstitution {
      * Whether a node is built from plain parts only, so that it is surely a factor:
      * {@code \sqrt{a+b}}, {@code \frac{1}{2}}, {@code \left(a\right)}, {@code a^2}. Everything
      * else says no and stays without a dot, as it was: a derivative, an operator, a relation or
-     * a remark could be meant (Lattice, chat 58461). There is no default arm: a new
-     * {@link MathNode} kind must be decided here to compile.
+     * a remark could be meant. There is no default arm: a new {@link MathNode} kind must be
+     * decided here to compile.
      *
      * @param inside whether a radical, a fraction or a parenthesis holds the node; only there
      *     may a row have a plus, a minus or a dot between its parts
