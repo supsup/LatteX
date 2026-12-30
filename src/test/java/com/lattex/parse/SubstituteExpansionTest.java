@@ -1,6 +1,10 @@
 package com.lattex.parse;
 
+import static com.lattex.parse.AtomSubstitution.RightEdge.NOT_OPERAND;
+import static com.lattex.parse.AtomSubstitution.RightEdge.OPERAND;
+import static com.lattex.parse.AtomSubstitution.RightEdge.UNSEEN;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -325,10 +329,228 @@ class SubstituteExpansionTest {
             "revert-provable: an opaque tail test yields the nonsensical `+ \\cdot -3`");
     }
 
+    // ---- a negative value after a COMPOUND operand (plan 9feedb16) ----------
+    //
+    // Each pair is the same formula with -3 and with 3. The negative half fails when the node
+    // kind stops being an operand; the positive half fails when the DIGIT question starts to
+    // answer for that kind, because a visible boundary keeps two digits apart without a dot.
+
+    @Test
+    void aNegativeAfterARadicalKeepsTheProduct() {
+        // Red when the Radical arm of rightEdge stops answering OPERAND.
+        assertKind(MathNode.Radical.class, "\\sqrt{2}");
+        assertEquals(parse("\\sqrt{2} \\cdot -3"), sub("\\sqrt{2}x", -3, 'x'));
+        assertNotEquals(parse("\\sqrt{2}-3"), sub("\\sqrt{2}x", -3, 'x'),
+            "revert-provable: unguarded this is a subtraction");
+        assertEquals(parse("\\sqrt{2}3"), sub("\\sqrt{2}x", 3, 'x'), "positive: no dot");
+    }
+
+    @Test
+    void aNegativeAfterAFractionKeepsTheProduct() {
+        // Red when the Fraction arm of rightEdge stops answering OPERAND.
+        assertKind(MathNode.Fraction.class, "\\frac{1}{2}");
+        assertEquals(parse("\\frac{1}{2} \\cdot -3"), sub("\\frac{1}{2}x", -3, 'x'));
+        assertNotEquals(parse("\\frac{1}{2}-3"), sub("\\frac{1}{2}x", -3, 'x'),
+            "revert-provable: unguarded this is a subtraction");
+        assertEquals(parse("\\frac{1}{2}3"), sub("\\frac{1}{2}x", 3, 'x'), "positive: no dot");
+    }
+
+    @Test
+    void aNegativeAfterALeftRightFenceKeepsTheProduct() {
+        // Red when a fence with a right delimiter stops being an operand. The kind matters:
+        // `(a)` is three atoms, whose `)` was guarded before; only \left..\right is a Fenced.
+        assertKind(MathNode.Fenced.class, "\\left(a\\right)");
+        assertKind(MathNode.MathList.class, "(a)");
+        assertEquals(parse("\\left(a\\right) \\cdot -3"), sub("\\left(a\\right)x", -3, 'x'));
+        assertNotEquals(parse("\\left(a\\right)-3"), sub("\\left(a\\right)x", -3, 'x'),
+            "revert-provable: unguarded this is a subtraction");
+        assertEquals(parse("\\left(a\\right)3"), sub("\\left(a\\right)x", 3, 'x'),
+            "positive: no dot");
+    }
+
+    @Test
+    void aFenceWithoutARightDelimiterIsJudgedByWhatShowsAtItsEnd() {
+        // Red when \right. (which draws nothing) is read as a closing delimiter.
+        assertEquals(parse("\\left(a+\\right.-3"), sub("\\left(a+\\right.x", -3, 'x'),
+            "the last thing drawn is a plus, so the minus is a sign");
+        assertEquals(parse("\\left(\\right.-3"), sub("\\left(\\right.x", -3, 'x'),
+            "the last thing drawn is an opening parenthesis");
+        assertEquals(parse("\\left(a\\right. \\cdot -3"), sub("\\left(a\\right.x", -3, 'x'),
+            "the last thing drawn is an operand");
+    }
+
+    @Test
+    void aNegativeAfterABoxKeepsTheProduct() {
+        // Red when the Boxed arm of rightEdge stops answering OPERAND for an operand body.
+        assertKind(MathNode.Boxed.class, "\\boxed{a}");
+        assertEquals(parse("\\boxed{a} \\cdot -3"), sub("\\boxed{a}x", -3, 'x'));
+        assertNotEquals(parse("\\boxed{a}-3"), sub("\\boxed{a}x", -3, 'x'),
+            "revert-provable: unguarded this is a subtraction");
+        assertEquals(parse("\\boxed{a}3"), sub("\\boxed{a}x", 3, 'x'), "positive: no dot");
+    }
+
+    @Test
+    void aBoxedOperatorIsStillAnOperator() {
+        // Red when the Boxed arm answers OPERAND without asking its body.
+        assertEquals(parse("\\boxed{+}-3"), sub("\\boxed{+}x", -3, 'x'));
+    }
+
+    @Test
+    void aNegativeAfterAColouredCompoundKeepsTheProduct() {
+        // Red when the Colored arm of rightEdge stops asking its body.
+        MathNode left = parse("\\textcolor{red}{\\sqrt{2}}");
+        assertEquals(MathNode.Radical.class,
+            assertInstanceOf(MathNode.Colored.class, left).body().getClass());
+        assertEquals(parse("\\textcolor{red}{\\sqrt{2}} \\cdot -3"),
+            sub("\\textcolor{red}{\\sqrt{2}}x", -3, 'x'));
+        assertNotEquals(parse("\\textcolor{red}{\\sqrt{2}}-3"),
+            sub("\\textcolor{red}{\\sqrt{2}}x", -3, 'x'),
+            "revert-provable: unguarded this is a subtraction");
+        assertEquals(parse("\\textcolor{red}{\\sqrt{2}}3"),
+            sub("\\textcolor{red}{\\sqrt{2}}x", 3, 'x'), "positive: no dot");
+    }
+
+    @Test
+    void aNegativeAfterAScriptedBaseKeepsTheProduct() {
+        // Red when the SupSub arm of rightEdge stops asking its base.
+        assertKind(MathNode.SupSub.class, "a^2");
+        assertEquals(parse("a^2 \\cdot -3"), sub("a^2x", -3, 'x'));
+        assertEquals(parse("a_1 \\cdot -3"), sub("a_1x", -3, 'x'));
+        assertNotEquals(parse("a^2-3"), sub("a^2x", -3, 'x'),
+            "revert-provable: unguarded this is a subtraction");
+        assertEquals(parse("a^{2}3"), sub("a^2x", 3, 'x'), "positive: no dot");
+    }
+
+    @Test
+    void aCompoundThatLeadsWithASubstitutedMinusAsksTheSameQuestion() {
+        // Red when the leadsWithSubstitutedMinus arm of replaceList is dropped.
+        assertEquals(parse("\\sqrt{2} \\cdot \\textcolor{red}{-3}"),
+            sub("\\sqrt{2}\\textcolor{red}{x}", -3, 'x'));
+        assertEquals(parse("a^2 \\cdot \\textcolor{red}{-3}"),
+            sub("a^2\\textcolor{red}{x}", -3, 'x'));
+        assertEquals(parse("\\sqrt{2}\\textcolor{red}{3}"),
+            sub("\\sqrt{2}\\textcolor{red}{x}", 3, 'x'), "positive: no dot");
+        assertEquals(parse("1+\\textcolor{red}{-3}"), sub("1+\\textcolor{red}{x}", -3, 'x'),
+            "after an operator the coloured minus is a sign too");
+    }
+
+    @Test
+    void noProductAfterARelationAnOpeningDelimiterOrPunctuation() {
+        // Red when atomEdge answers OPERAND for REL, OPEN or PUNCT.
+        assertEquals(parse("a=-3"), sub("a=x", -3, 'x'), "relation");
+        assertEquals(parse("(-3)"), sub("(x)", -3, 'x'), "opening delimiter");
+        assertEquals(parse("(a,-3)"), sub("(a,x)", -3, 'x'), "punctuation");
+        assertEquals(parse("\\left(a\\middle|-3\\right)"),
+            sub("\\left(a\\middle|x\\right)", -3, 'x'), "a \\middle bar separates");
+    }
+
+    @Test
+    void noProductAfterASlash() {
+        // Red when the slash line of atomEdge is dropped: a slash is an ORD atom.
+        assertEquals(new MathNode.Atom('/', MathNode.MathClass.ORD), parse("/"));
+        assertEquals(parse("1/-3"), sub("1/x", -3, 'x'), "one divided by minus three");
+    }
+
+    @Test
+    void noProductAfterAFunctionName() {
+        // Red when the OperatorName arm of rightEdge answers OPERAND.
+        assertKind(MathNode.OperatorName.class, "\\sin");
+        assertEquals(parse("\\sin-3"), sub("\\sin x", -3, 'x'), "an application, not a product");
+        assertEquals(parse("\\sin^2-3"), sub("\\sin^2x", -3, 'x'), "...with a script too");
+        assertEquals(parse("a\\bmod-3"), sub("a\\bmod x", -3, 'x'), "\\bmod is an operator");
+    }
+
+    @Test
+    void sizedDelimitersOpenOrCloseByClassThenByGlyph() {
+        // Red when sizedDelimEdge answers the same for an opening and a closing delimiter.
+        assertEquals(parse("\\bigl(-3\\bigr)"), sub("\\bigl(x\\bigr)", -3, 'x'));
+        assertEquals(parse("\\bigl(a\\bigr) \\cdot -3"), sub("\\bigl(a\\bigr)x", -3, 'x'));
+        assertEquals(parse("\\big(-3\\big)"), sub("\\big(x\\big)", -3, 'x'));
+        assertEquals(parse("\\big(a\\big) \\cdot -3"), sub("\\big(a\\big)x", -3, 'x'));
+    }
+
+    @Test
+    void aThinSpaceOrAnEmptyGroupDoesNotEndTheProduct() {
+        // Red when rightEdge(List) stops at an UNSEEN item instead of looking further left.
+        assertEquals(parse("a\\, \\cdot -3"), sub("a\\,x", -3, 'x'));
+        assertEquals(parse("a{} \\cdot -3"), sub("a{}x", -3, 'x'));
+        assertEquals(parse("a{}^2 \\cdot -3"), sub("a{}^2x", -3, 'x'));
+        assertEquals(parse("a\\phantom{+} \\cdot -3"), sub("a\\phantom{+}x", -3, 'x'),
+            "a phantom plus is not seen");
+        assertEquals(parse("1+\\,-3"), sub("1+\\,x", -3, 'x'), "the look goes on to the plus");
+        assertEquals(parse("\\,-3"), sub("\\,x", -3, 'x'), "nothing before the space");
+    }
+
+    @Test
+    void aQuadSeparatesTwoFormulas() {
+        // Red when the width test of the Spacing arm is dropped.
+        assertEquals(parse("a=1\\quad-3>0"), sub("a=1\\quad x>0", -3, 'x'));
+    }
+
+    @Test
+    void anUprightSymbolIsAnOperandAndAWordIsNot() {
+        // Red when textEdge answers the same for a letter, a number and a word.
+        assertKind(MathNode.TextRun.class, "\\mathrm{e}");
+        assertEquals(parse("\\mathrm{e} \\cdot -3"), sub("\\mathrm{e}x", -3, 'x'));
+        assertEquals(parse("\\text{12} \\cdot -3"), sub("\\text{12}x", -3, 'x'));
+        assertEquals(parse("\\text{if }-3"), sub("\\text{if }x", -3, 'x'));
+    }
+
+    @Test
+    void anOverlapIsJudgedByItsContent() {
+        // Red when the Lap arm of rightEdge stops asking its body.
+        assertEquals(parse("\\mathrlap{a} \\cdot -3"), sub("\\mathrlap{a}x", -3, 'x'));
+        assertEquals(parse("\\mathrlap{+}-3"), sub("\\mathrlap{+}x", -3, 'x'));
+    }
+
+    @Test
+    void aBigOperatorIsNotAnOperand() {
+        // Red when the BigOperator arm of rightEdge answers OPERAND. A formula with a \sum is
+        // INERT (see inertOnANodeKindThePassDoesNotTraverse), so no substituted tree can show
+        // this; the decision is asked directly.
+        assertInert("\\sum_{i} i", -3);
+        assertEdge(MathNode.BigOperator.class, NOT_OPERAND, "\\sum");
+        assertEdge(MathNode.BigOperator.class, NOT_OPERAND, "\\sum_{i}");
+        assertEdge(MathNode.BigOperator.class, NOT_OPERAND, "\\sum^{n}");
+        assertEdge(MathNode.Colored.class, NOT_OPERAND, "\\textcolor{red}{\\sum_{i}}");
+    }
+
+    @Test
+    void theOtherKindsThePassRefusesAreDecidedToo() {
+        // Not reachable through a substitution either. Red when the named arm changes.
+        assertEdge(MathNode.ClassOverride.class, NOT_OPERAND, "{+}");
+        assertEdge(MathNode.ClassOverride.class, NOT_OPERAND, "\\mathbin{a}");
+        assertEdge(MathNode.ClassOverride.class, OPERAND, "\\mathord{a}");
+        assertEdge(MathNode.ClassOverride.class, UNSEEN, "\\mathclose{}");
+        assertEdge(MathNode.Accent.class, OPERAND, "\\hat{a}");
+        assertEdge(MathNode.Cancel.class, OPERAND, "\\cancel{a}");
+        assertEdge(MathNode.Negated.class, OPERAND, "\\not D");
+        assertEdge(MathNode.StyleSwitch.class, NOT_OPERAND, "\\displaystyle a+");
+        assertEdge(MathNode.Stack.class, OPERAND, "\\underbrace{a}_{n}");
+        assertEdge(MathNode.Stack.class, NOT_OPERAND, "\\overset{!}{=}");
+        assertEdge(MathNode.Stack.class, NOT_OPERAND, "\\stackrel{a}{b}");
+        assertEdge(MathNode.XArrow.class, NOT_OPERAND, "\\xrightarrow{f}");
+        assertEdge(MathNode.Matrix.class, OPERAND, "\\begin{pmatrix}a\\end{pmatrix}");
+        assertEdge(MathNode.Matrix.class, NOT_OPERAND, "\\begin{aligned}a&=b\\end{aligned}");
+        assertEdge(MathNode.BorderMatrix.class, OPERAND, "\\bordermatrix{&P\\\\R&a}");
+        assertEdge(MathNode.Tagged.class, NOT_OPERAND, "a\\tag{1}");
+    }
+
     // ---- helpers -----------------------------------------------------------
 
     private static MathNode parse(String latex) {
         return MathParser.parse(latex);
+    }
+
+    /** The source really parses to the node kind the test is about. */
+    private static void assertKind(Class<? extends MathNode> kind, String latex) {
+        assertEquals(kind, parse(latex).getClass(), latex);
+    }
+
+    private static void assertEdge(Class<? extends MathNode> kind,
+                                   AtomSubstitution.RightEdge expected, String latex) {
+        assertKind(kind, latex);
+        assertEquals(expected, AtomSubstitution.rightEdge(parse(latex)), latex);
     }
 
     private static Optional<SubstituteExpansion.Result> expand(String latex, int target) {
