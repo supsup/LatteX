@@ -638,6 +638,8 @@ class SubstituteExpansionTest {
             "\\alpha^2",
             "\\binom{n}{k}",
             "\\sqrt{\\frac{\\textcolor{red}{a}}{2}}",
+            "a^{2\\left(n+1\\right)}",
+            "\\sqrt{\\rm 2}",
         }) {
             assertDot(left);
             assertDot("\\textcolor{red}{" + left + "}");
@@ -683,6 +685,13 @@ class SubstituteExpansionTest {
             "\\genfrac{}{}{0pt}{}{a}{b}",
             "\\mathbf{d}^2",
             "\\hbar^2",
+            "{\\rm sin}^2",
+            "{\\rm log}_2",
+            "A^{\\rm T}",
+            "\\boxed{\\rm T}",
+            "f^{\\left(-1\\right)}",
+            "f^{\\left(n\\right)}",
+            "f^{\\textcolor{red}{\\left(n\\right)}}",
         }) {
             assertNoDot(left);
         }

@@ -325,12 +325,12 @@ final class AtomSubstitution {
      */
     private static boolean isPlain(MathNode n, boolean inside) {
         return switch (n) {
-            case Atom a -> isPlainLetter(a.codePoint());
+            case Atom a -> isPlainLetter(a);
             case MathList ml -> !ml.items().isEmpty() && !isSign(ml.items().get(ml.items().size() - 1))
                 && ml.items().stream().allMatch(i -> isPlain(i, inside) || inside && isSign(i));
             case SupSub s -> isPlain(s.base(), inside)
                 && (s.sup() == null || isPlain(s.sup(), inside) && letters(s.sup()) < 2
-                    && !startsWithSign(s.sup()))
+                    && !startsWithSignOrFence(s.sup()))
                 && (s.sub() == null || isPlain(s.sub(), inside));
             case Radical r -> isPlain(r.radicand(), true) && (r.index() == null || isPlain(r.index(), true));
             // Without a rule it is a stack of two lines, a value only in the brackets of \binom.
@@ -371,20 +371,27 @@ final class AtomSubstitution {
         return n instanceof Atom a && Character.isLetter(a.codePoint()) ? 1 : 0;
     }
 
-    /** {@code f^{-1}} can name an inverse, also inside a parenthesis or a colour. */
-    private static boolean startsWithSign(MathNode n) {
+    /**
+     * {@code f^{-1}} can name an inverse and {@code f^{\left(n\right)}} a derivative, coloured
+     * or not. As the start of an exponent neither is surely a power.
+     */
+    private static boolean startsWithSignOrFence(MathNode n) {
         if (n instanceof Colored c) {
-            return startsWithSign(c.body());
+            return startsWithSignOrFence(c.body());
         }
-        return n instanceof MathList ml ? !ml.items().isEmpty() && startsWithSign(ml.items().get(0)) : isSign(n);
+        return n instanceof MathList ml ? !ml.items().isEmpty() && startsWithSignOrFence(ml.items().get(0))
+            : n instanceof Fenced || isSign(n);
     }
 
     /**
      * A digit, or a Latin or Greek letter that is no usual prefix: not d, D, delta, Delta, and not
-     * Sigma or Pi, which stand for a sum and a product. Bold and script alphabets are not plain.
+     * Sigma or Pi, which stand for a sum and a product. Bold and script alphabets are not plain,
+     * and neither is a letter under {@code \rm}: {@code {\rm sin}^2} is a function.
      */
-    private static boolean isPlainLetter(int cp) {
-        return (cp < 0x80 || cp >= 0x370 && cp < 0x400) && Character.isLetterOrDigit(cp)
+    private static boolean isPlainLetter(Atom a) {
+        int cp = a.codePoint();
+        return !(a.upright() && Character.isLetter(cp))
+            && (cp < 0x80 || cp >= 0x370 && cp < 0x400) && Character.isLetterOrDigit(cp)
             && "dD\u03B4\u0394\u03A3\u03A0".indexOf(cp) < 0;
     }
 
@@ -394,7 +401,7 @@ final class AtomSubstitution {
     }
 
     private static boolean isLetterOrNumber(MathNode n) {
-        return n instanceof Atom a ? isPlainLetter(a.codePoint())
+        return n instanceof Atom a ? isPlainLetter(a)
             : n instanceof MathList ml && !ml.items().isEmpty()
                 && ml.items().stream().allMatch(i -> i instanceof Atom d && isDigit(d));
     }

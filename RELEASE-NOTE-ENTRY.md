@@ -153,7 +153,8 @@ below are kept verbatim as their branches wrote them.
   `\frac{a}{b+1}`, `\left(a+b\right)`, `\boxed{a}`, `a^2` and `a_1`: roots, fractions,
   `\left(…\right)` and scripts built from plain letters and digits. Not plain in this
   sense are `d`, `D`, `\delta`, `\Delta`, `\nabla`, `\partial`, `\Sigma`, `\Pi`, letters in
-  a bold, calligraphic or double-struck style, `\hbar`, an exponent of several letters
-  (`n^{th}`, `e^{at}`), coloured or not, and an exponent that begins with a sign (`f^{-1}`),
+  a bold, calligraphic or double-struck style or under `\rm` (`{\rm sin}^2`), `\hbar`, an
+  exponent of several letters and nothing else (`n^{th}`, `e^{at}`), and an exponent that
+  begins with a sign or with `\left(` (`f^{-1}`, `f^{\left(n\right)}`), coloured or not,
   also in a root or a parenthesis. Everything else is as before. Known remainder: `\frac{d}{d+1}x` is a
   real product and still loses it, as before.
