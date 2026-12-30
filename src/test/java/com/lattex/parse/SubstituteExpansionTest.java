@@ -454,10 +454,12 @@ class SubstituteExpansionTest {
     }
 
     @Test
-    void aFractionWhoseDenominatorOnlyStartsWithTheSameLetterMultiplies() {
+    void aFractionWhoseDenominatorIsASumMultiplies() {
         // Red when isDerivative asks only whether the denominator starts with the numerator.
         assertProduct("\\frac{d}{d+1}", -3);
         assertProduct("\\frac{d}{d-1}", -3);
+        assertProduct("\\frac{d}{dt+1}", -3);
+        assertProduct("\\frac{d}{d(t)+1}", -3);
         assertProduct("\\frac{d^2}{d+1}", -3);
         assertProduct("\\frac{D}{D+a}", -3);
         assertProduct("\\frac{\\delta}{\\delta-1}", -3);
@@ -465,14 +467,16 @@ class SubstituteExpansionTest {
         assertProduct("\\frac{d}{d!}", -3);
         assertProduct("\\frac{d}{d=1}", -3);
         assertProduct("\\frac{d}{d,1}", -3);
-        // What can be differentiated by, in other shapes than one letter: as before.
+        // Here x stands in the denominator too, and the pass puts its dot there.
+        assertSubstituted("\\frac{d}{dx+1}x", "\\frac{d}{d \\cdot -3+1} \\cdot -3");
+        // One product below: as before.
         assertAsOnMain("\\frac{d}{d(t+1)}x", "\\frac{d}{d(t+1)}-3");
         assertAsOnMain("\\frac{d}{d\\,t}x", "\\frac{d}{d\\,t}-3");
         assertAsOnMain("\\frac{d}{d|t|}x", "\\frac{d}{d|t|}-3");
         assertAsOnMain("\\frac{d}{dt_1}x", "\\frac{d}{dt_1}-3");
         assertAsOnMain("\\frac{d}{d\\sqrt{t}}x", "\\frac{d}{d\\sqrt{t}}-3");
-        // The letter after d is an operand by its class, so the pass puts its dot there too.
-        assertAsOnMain("\\frac{d}{dx+1}x", "\\frac{d}{d \\cdot -3+1}-3");
+        assertAsOnMain("\\frac{\\partial^2}{\\partial t^2}x", "\\frac{\\partial^2}{\\partial t^2}-3");
+        assertAsOnMain("\\frac{\\partial^2}{\\partial a\\,\\partial b}x", "\\frac{\\partial^2}{\\partial a\\,\\partial b}-3");
     }
 
     /**
@@ -653,6 +657,10 @@ class SubstituteExpansionTest {
     /** {@code left} before x is a factor: substituting puts the dot between them. */
     private static void assertProduct(String left, int target) {
         assertEquals(parse(left + " \\cdot " + target), sub(left + " x", target, 'x'), left + " x");
+    }
+
+    private static void assertSubstituted(String latex, String expected) {
+        assertEquals(parse(expected), sub(latex, -3, 'x'), latex);
     }
 
     private static void assertAsOnMain(String latex, String expected) {

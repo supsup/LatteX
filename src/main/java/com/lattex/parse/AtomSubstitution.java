@@ -366,20 +366,35 @@ final class AtomSubstitution {
             : top instanceof MathNode.TextRun tr ? tr.text() : "";
         return letter.length() == 1 && "dD\u2202\u03B4".contains(letter)
             && f.denominator() instanceof MathList ml && ml.items().size() > 1
-            && ml.items().get(0).equals(top) && canBeTheVariable(ml.items().get(1));
+            && ml.items().get(0).equals(top) && isOneFactor(ml.items());
     }
 
     /**
-     * Whether what stands after the {@code d} below can be what is differentiated by. In
-     * {@code \frac{d}{d+1}}, {@code \frac{d}{d/2}} and {@code \frac{d}{d!}} it cannot: the
-     * {@code d} is a number there, and the fraction a factor (Lattice, chat 58222). Anything
-     * else stays as it was, {@code \frac{d}{d|t|}} too, and so does the dot that this pass
-     * itself put before a negative value.
+     * Whether a denominator is one product, as {@code dt} and {@code \partial x\,\partial y} are.
+     * In {@code \frac{d}{d+1}}, {@code \frac{d}{dt+1}}, {@code \frac{d}{d/2}} and
+     * {@code \frac{d}{d!}} it is not: the {@code d} is a number there, and the fraction a factor
+     * (Lattice, chat 58222 and 58225). What stands in brackets is not asked, nor the sign behind
+     * a dot, which this pass puts before a negative value.
      */
-    private static boolean canBeTheVariable(MathNode n) {
-        return !(n instanceof Atom a) || a.codePoint() == CDOT_CODEPOINT
-            || a.codePoint() != '/' && a.codePoint() != '!' && a.mathClass() != MathClass.BIN
-                && a.mathClass() != MathClass.REL && a.mathClass() != MathClass.PUNCT;
+    private static boolean isOneFactor(List<MathNode> items) {
+        int depth = 0;
+        boolean afterDot = false;
+        for (MathNode item : items) {
+            if (item instanceof Atom a) {
+                depth += a.mathClass() == MathClass.OPEN ? 1 : a.mathClass() == MathClass.CLOSE ? -1 : 0;
+                if (depth == 0 && !afterDot && separates(a)) {
+                    return false;
+                }
+            }
+            afterDot = item instanceof Atom a && a.codePoint() == CDOT_CODEPOINT;
+        }
+        return true;
+    }
+
+    private static boolean separates(Atom a) {
+        return a.codePoint() == '/' || a.codePoint() == '!'
+            || a.mathClass() == MathClass.BIN && a.codePoint() != CDOT_CODEPOINT
+            || a.mathClass() == MathClass.REL || a.mathClass() == MathClass.PUNCT;
     }
 
     /**
