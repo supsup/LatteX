@@ -328,7 +328,8 @@ final class AtomSubstitution {
             case Atom a -> isPlainLetter(a.codePoint());
             case MathList ml -> !ml.items().isEmpty() && !isSign(ml.items().get(ml.items().size() - 1))
                 && ml.items().stream().allMatch(i -> isPlain(i, inside) || inside && isSign(i));
-            case SupSub s -> isPlain(s.base(), inside) && (s.sup() == null || isPlain(s.sup(), inside))
+            case SupSub s -> isPlain(s.base(), inside)
+                && (s.sup() == null || isPlain(s.sup(), inside) && !isWord(s.sup()))
                 && (s.sub() == null || isPlain(s.sub(), inside));
             case Radical r -> isPlain(r.radicand(), true) && (r.index() == null || isPlain(r.index(), true));
             // Without a rule it is a stack of two lines, a value only in the brackets of \binom.
@@ -347,10 +348,19 @@ final class AtomSubstitution {
         };
     }
 
-    /** A digit, or a Latin or Greek letter that is no differential: not d, D, delta, Delta. */
+    /** Two or more letters in a row: {@code n^{th}} is no power. {@code e^{at}} looks the same. */
+    private static boolean isWord(MathNode n) {
+        return n instanceof MathList ml && ml.items().size() > 1
+            && ml.items().stream().allMatch(i -> i instanceof Atom a && Character.isLetter(a.codePoint()));
+    }
+
+    /**
+     * A digit, or a Latin or Greek letter that is no usual prefix: not d, D, delta, Delta, and not
+     * Sigma or Pi, which stand for a sum and a product. Bold and script alphabets are not plain.
+     */
     private static boolean isPlainLetter(int cp) {
         return (cp < 0x80 || cp >= 0x370 && cp < 0x400) && Character.isLetterOrDigit(cp)
-            && "dD\u03B4\u0394".indexOf(cp) < 0;
+            && "dD\u03B4\u0394\u03A3\u03A0".indexOf(cp) < 0;
     }
 
     /** A plus, a minus or a binary dot. */

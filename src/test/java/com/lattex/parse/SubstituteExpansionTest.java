@@ -396,7 +396,7 @@ class SubstituteExpansionTest {
             "revert-provable: unguarded this is a subtraction");
         assertEquals(parse("\\textcolor{red}{\\sqrt{2}}3"),
             sub("\\textcolor{red}{\\sqrt{2}}x", 3, 'x'), "positive: no dot");
-        assertProduct("\\textcolor{red}{a\\sqrt{2}}", -3); // the last item of a list decides
+        assertProduct("\\textcolor{red}{a\\sqrt{2}}", -3); // every item of the list is plain
     }
 
     @Test
@@ -578,9 +578,36 @@ class SubstituteExpansionTest {
             "\\Delta^2",
             "\\Re_1",
             "\\Im_1",
+            "\\Sigma_1^n",
+            "\\Sigma_i",
+            "\\Pi_1^n",
         }) {
             assertNoDot(left);
         }
+    }
+
+    /**
+     * Each plain kind once, the SAME left operand with -3 (a dot) and with 3 (none), and the
+     * boundary: d/(d+1) is a real product too, but stays without a dot, as on main.
+     */
+    @Test
+    void eachPlainKindWithBothSigns() {
+        for (String left : new String[] {
+            "\\sqrt{2}",
+            "\\frac{1}{2}",
+            "\\left(a\\right)",
+            "\\left(2\\right)",
+            "\\boxed{a}",
+            "\\boxed{2}",
+            "a^2",
+            "2^2",
+            "a_1",
+            "\\textcolor{red}{\\sqrt{2}}",
+            "{a\\sqrt{2}}",
+        }) {
+            assertDot(left);
+        }
+        assertNoDot("\\frac{d}{d+1}");
     }
 
     /** Built from letters, digits, scripts, roots, fractions and parentheses: a factor. */
@@ -599,6 +626,9 @@ class SubstituteExpansionTest {
             "\\boxed{12}",
             "\\sqrt[3]{a}",
             "\\sqrt{a-b}",
+            "\\sqrt{a\u2212b}", // a pasted minus sign
+            "a_{ij}",
+            "a^{2n}",
             "\\sqrt{a\\cdot b}",
             "\\frac{a}{a^{n+1}}",
             "\\left(-a\\right)",
@@ -619,6 +649,10 @@ class SubstituteExpansionTest {
             "f^{-1}",
             "a^{n+1}",
             "f'",
+            "n^{th}",
+            "1^{st}",
+            "e^{at}",
+            "\\sqrt[d]{a}",
             "A^{\\mathrm{T}}",
             "a_{i=1}",
             "{a+b}^2",

@@ -143,5 +143,7 @@ below are kept verbatim as their branches wrote them.
   `\sqrt{2}x` was shown as `\sqrt{2}-3`, a subtraction; it now shows `\sqrt{2} \cdot -3`, as
   `ax` already did. The same holds, coloured or not, after `\sqrt{a+b}`, `\frac{1}{2}`,
   `\frac{a}{b+1}`, `\left(a+b\right)`, `\boxed{a}`, `a^2` and `a_1`: roots, fractions,
-  `\left(…\right)` and scripts built from plain letters and digits. Everything else is as
-  before.
+  `\left(…\right)` and scripts built from plain letters and digits. Not plain in this
+  sense are `d`, `D`, `\delta`, `\Delta`, `\nabla`, `\partial`, `\Sigma`, `\Pi`, bold letters
+  and an exponent of several letters (`n^{th}`, `e^{at}`). Everything else is as before. Known remainder: `\frac{d}{d+1}x` is a
+  real product and still loses it, as before.
