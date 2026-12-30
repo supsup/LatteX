@@ -628,6 +628,8 @@ class SubstituteExpansionTest {
             "\\sqrt{a-b}",
             "\\sqrt{a\u2212b}", // a pasted minus sign
             "a_{ij}",
+            "a^n",
+            "a^{\\textcolor{red}{n}}",
             "a^{2n}",
             "\\sqrt{a\\cdot b}",
             "\\frac{a}{a^{n+1}}",
