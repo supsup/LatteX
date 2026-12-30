@@ -480,7 +480,7 @@ class SubstituteExpansionTest {
         assertProduct("\\sqrt{2}\\,", -3);
         assertProduct("(a)\\,", -3);
         assertProduct("\\infty\\,", -3);
-        assertProduct("a\\,\\,", -3);
+        assertProduct("a\\:", -3);
         assertProduct("a{}", -3);
         assertProduct("a\\mathstrut", -3);
         assertProduct("n!\\,", -3);
@@ -488,13 +488,15 @@ class SubstituteExpansionTest {
     }
 
     @Test
-    void aBarOrBracketThatCarriesAScriptEndsAnOperand() {
+    void aBarWithASuperscriptOrAClosedGroupEndsAnOperand() {
         // Red when scriptedEdge treats its base like an unscripted atom.
         assertProduct("|a|^2", -3);
-        assertProduct("\\|a\\|_2", -3);
+        assertProduct("\\|a\\|_2^2", -3);
         assertProduct("(a+b)^2", -3);
-        assertProduct("\\left.a\\right|_{0}", -3);
+        assertProduct("(a+b)_2", -3);
+        assertProduct("\\left.a\\right|_{0}^{1}", -3);
         assertProduct("\\left|a\\right|", -3);
+        assertProduct("\\left|a\\right|_2", -3);
     }
 
     @Test
@@ -547,7 +549,12 @@ class SubstituteExpansionTest {
             {"a/\\,x", "a/\\,-3"},
             {"\\,x", "\\,-3"},
             {"(a,b)\\cup]\\,x,1[", "(a,b)\\cup]\\,-3,1["},
-            // spaces that add up to a quad, and gaps of unknown width
+            // a space from \; on, narrower ones that add up to it, and gaps of unknown width
+            {"a=1\\;x>0", "a=1\\;-3>0"},
+            {"a\\in(0,1)\\;x>0", "a\\in(0,1)\\;-3>0"},
+            {"\\sqrt{2}\\;x", "\\sqrt{2}\\;-3"},
+            {"a=1\\ x>0", "a=1\\ -3>0"},
+            {"a=1\\,\\,x>0", "a=1\\,\\,-3>0"},
             {"a=1\\quad x>0", "a=1\\quad-3>0"},
             {"a=1\\;\\;\\;\\;x>0", "a=1\\;\\;\\;\\;-3>0"},
             {"a=1\\enspace\\enspace x>0", "a=1\\enspace\\enspace-3>0"},
@@ -578,6 +585,12 @@ class SubstituteExpansionTest {
             {"a{}^{14}x", "a{}^{14}-3"},
             {"\\prescript{14}{}{x}", "{}^{14}_{}-3"},
             {"\\sin^2x", "\\sin^2-3"},
+            // a bar with only a subscript
+            {"P(A|_{B}x)", "P(A|_{B}-3)"},
+            {"|a|_{2}x", "|a|_{2}-3"},
+            {"\\|a\\|_{2}x", "\\|a\\|_{2}-3"},
+            {"P\\bigl(A\\bigr|_{B}x\\bigr)", "P\\bigl(A\\bigr|_{B}-3\\bigr)"},
+            {"P(\\left.A\\right|_{B}x)", "P(\\left.A\\right|_{B}-3)"},
             {"\\nabla^2x", "\\nabla^2-3"},
             {"\\partial_tx", "\\partial_t-3"},
             // frames and overlaps that are not factors

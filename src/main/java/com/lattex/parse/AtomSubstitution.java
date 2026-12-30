@@ -39,10 +39,11 @@ final class AtomSubstitution {
     private static final int CDOT_CODEPOINT = 0x22C5;
 
     /**
-     * The width in mu (one em, {@code \quad}) from which the space between two items
-     * separates two formulas instead of sitting inside one product.
+     * The width in mu from which the space between two items is taken to separate them. That
+     * is {@code \;}: {@code a=1\;x>0} is two formulas, and the tree cannot tell it from a
+     * product. {@code \,} and {@code \:} are narrower and sit inside one product.
      */
-    private static final double SEPARATING_SPACE_MU = 18.0;
+    private static final double SEPARATING_SPACE_MU = 5.0;
 
     private AtomSubstitution() { }
 
@@ -348,7 +349,7 @@ final class AtomSubstitution {
      *
      * <p>A narrow space or an empty group does not end a product, so {@code a\,x} and
      * {@code a{}x} are asked about {@code a}. The widths of the spaces passed are added up, and
-     * from one {@code \quad} on they separate two formulas.
+     * from {@link #SEPARATING_SPACE_MU} on they end the look: {@code \,\,} does as {@code \;}.
      *
      * @param gap the width in mu already passed to the right of this row
      */
@@ -405,7 +406,7 @@ final class AtomSubstitution {
         return switch (node) {
             case Atom a -> atomEdge(a);
             case MathList ml -> rightEdge(ml.items(), gap);
-            case SupSub s -> scriptedEdge(s.base());
+            case SupSub s -> scriptedEdge(s);
             case Fraction f -> isDerivative(f) ? RightEdge.NOT_OPERAND : RightEdge.OPERAND;
             case Radical r -> RightEdge.OPERAND;
             case Fenced fe -> fencedEdge(fe);
@@ -480,22 +481,25 @@ final class AtomSubstitution {
 
     /**
      * A script belongs to its base: {@code a^2} is an operand, {@code \sin^2} a function name.
-     * It also settles two doubts. A bar or a closing delimiter that carries a script ends
-     * something ({@code |a|^2}, {@code f|_{0}}). A script on an empty base may belong to what
-     * follows ({@code {}^{14}x}), so it is no operand.
+     * A closing bracket that carries a script ends something, and so does a bar with a
+     * superscript ({@code |a|^2}). A bar with only a subscript can also be a condition
+     * ({@code A|_{B}x}), and a script on an empty base may belong to what follows
+     * ({@code {}^{14}x}); neither is an operand.
      */
-    private static RightEdge scriptedEdge(MathNode base) {
+    private static RightEdge scriptedEdge(SupSub s) {
+        MathNode base = s.base();
+        boolean raised = s.sup() != null;
         if (base instanceof Atom a && (a.mathClass() == MathClass.CLOSE
-                || (a.mathClass() == MathClass.ORD && isBar(a.codePoint())))) {
+                || (raised && a.mathClass() == MathClass.ORD && isBar(a.codePoint())))) {
             return RightEdge.OPERAND;
         }
         if (base instanceof MathNode.SizedDelim sd && sd.mathClass() != MathClass.OPEN
                 && sd.mathClass() != MathClass.REL
-                && (isBar(sd.delimCp()) || isClosingGlyph(sd.delimCp()))) {
+                && ((raised && isBar(sd.delimCp())) || isClosingGlyph(sd.delimCp()))) {
             return RightEdge.OPERAND;
         }
-        if (base instanceof Fenced fe && !fe.hasLeft() && isBar(fe.rightDelim())) {
-            return valueEdge(fe.body());            // an evaluation bar with its point
+        if (raised && base instanceof Fenced fe && !fe.hasLeft() && isBar(fe.rightDelim())) {
+            return valueEdge(fe.body());            // an evaluation bar with its limits
         }
         if (base instanceof Atom a && a.codePoint() == '!') {
             return RightEdge.UNSEEN;
