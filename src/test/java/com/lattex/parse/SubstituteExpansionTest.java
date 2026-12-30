@@ -453,6 +453,28 @@ class SubstituteExpansionTest {
         assertProduct("\\frac{a}{a+b}", -3);
     }
 
+    @Test
+    void aFractionWhoseDenominatorOnlyStartsWithTheSameLetterMultiplies() {
+        // Red when isDerivative asks only whether the denominator starts with the numerator.
+        assertProduct("\\frac{d}{d+1}", -3);
+        assertProduct("\\frac{d}{d-1}", -3);
+        assertProduct("\\frac{d^2}{d+1}", -3);
+        assertProduct("\\frac{D}{D+a}", -3);
+        assertProduct("\\frac{\\delta}{\\delta-1}", -3);
+        assertProduct("\\frac{d}{d/2}", -3);
+        assertProduct("\\frac{d}{d!}", -3);
+        assertProduct("\\frac{d}{d=1}", -3);
+        assertProduct("\\frac{d}{d,1}", -3);
+        // What can be differentiated by, in other shapes than one letter: as before.
+        assertAsOnMain("\\frac{d}{d(t+1)}x", "\\frac{d}{d(t+1)}-3");
+        assertAsOnMain("\\frac{d}{d\\,t}x", "\\frac{d}{d\\,t}-3");
+        assertAsOnMain("\\frac{d}{d|t|}x", "\\frac{d}{d|t|}-3");
+        assertAsOnMain("\\frac{d}{dt_1}x", "\\frac{d}{dt_1}-3");
+        assertAsOnMain("\\frac{d}{d\\sqrt{t}}x", "\\frac{d}{d\\sqrt{t}}-3");
+        // The letter after d is an operand by its class, so the pass puts its dot there too.
+        assertAsOnMain("\\frac{d}{dx+1}x", "\\frac{d}{d \\cdot -3+1}-3");
+    }
+
     /**
      * THE RULE of plan 9feedb16: what the pass showed correctly before the plan is shown the
      * same after it. Each row is a formula and what base 15b445a22 gives for x=-3. There a dot

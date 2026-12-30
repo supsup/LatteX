@@ -365,8 +365,21 @@ final class AtomSubstitution {
         String letter = top instanceof Atom a ? Character.toString(a.codePoint())
             : top instanceof MathNode.TextRun tr ? tr.text() : "";
         return letter.length() == 1 && "dD\u2202\u03B4".contains(letter)
-            && f.denominator() instanceof MathList ml && !ml.items().isEmpty()
-            && ml.items().get(0).equals(top);
+            && f.denominator() instanceof MathList ml && ml.items().size() > 1
+            && ml.items().get(0).equals(top) && canBeTheVariable(ml.items().get(1));
+    }
+
+    /**
+     * Whether what stands after the {@code d} below can be what is differentiated by. In
+     * {@code \frac{d}{d+1}}, {@code \frac{d}{d/2}} and {@code \frac{d}{d!}} it cannot: the
+     * {@code d} is a number there, and the fraction a factor (Lattice, chat 58222). Anything
+     * else stays as it was, {@code \frac{d}{d|t|}} too, and so does the dot that this pass
+     * itself put before a negative value.
+     */
+    private static boolean canBeTheVariable(MathNode n) {
+        return !(n instanceof Atom a) || a.codePoint() == CDOT_CODEPOINT
+            || a.codePoint() != '/' && a.codePoint() != '!' && a.mathClass() != MathClass.BIN
+                && a.mathClass() != MathClass.REL && a.mathClass() != MathClass.PUNCT;
     }
 
     /**
