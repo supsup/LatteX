@@ -1466,11 +1466,19 @@ public final class LayoutEngine {
                 if (aboveBox != null) {
                     up.add(aboveBox);
                 }
+                // The far-side script: TeX's \overbrace is a \mathop with \limits, so _{b} is a
+                // lower limit, set straight under the base (plan 50ca222a item 3).
+                if (belowBox != null) {
+                    down.add(belowBox);
+                }
             }
             case UNDERBRACE -> {
                 down.add(horizontalStretchBox(ctx, 0x23DF, baseBox.width()));
                 if (belowBox != null) {
                     down.add(belowBox);
+                }
+                if (aboveBox != null) {
+                    up.add(aboveBox); // the far-side script, as in the OVERBRACE arm
                 }
             }
         }

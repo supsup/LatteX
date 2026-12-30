@@ -72,8 +72,8 @@ final class AtomSubstitution {
         for (MathNode item : items) {
             if (item instanceof Atom a && a.codePoint() == varCodePoint) {
                 // A digit neighbour would CONCATENATE; a negative value after any operand
-                // would re-read as SUBTRACTION. The second condition is the wider one and was
-                // missing: `ax` with x=-3 produced the parse of `a-3`.
+                // would re-read as SUBTRACTION: `ax` with x=-3 would be the parse of `a-3`, and
+                // `\sqrt{2}x` the parse of `\sqrt{2}-3`.
                 if (endsWithDigit(out) || (value < 0 && endsWithMultiplicand(out))) {
                     out.add(new Atom(CDOT_CODEPOINT, MathClass.BIN));
                 }
@@ -250,7 +250,7 @@ final class AtomSubstitution {
      *
      * <p>A {@link SupSub} carrying a script contributes nothing here: the script is raised or
      * lowered, so the node's last rendered glyph is not on the baseline and cannot collide with
-     * a following one.
+     * a following one. {@code null} does not mean "no operand": see {@link #isPlain}.
      */
     private static Atom trailingAtom(MathNode n) {
         return switch (n) {
@@ -290,6 +290,9 @@ final class AtomSubstitution {
      * <p>The operator exclusion is what keeps this from becoming its own defect: after a BIN or
      * REL the minus is a SIGN, not a seam, and {@code 1+x} must stay {@code 1+-3} rather than
      * gaining a nonsensical {@code 1+\cdot-3}.
+     *
+     * <p>A node without a trailing atom is asked about its kind (plan 9feedb16): the boundary a
+     * radical draws keeps two digits apart, but does not stop a minus from subtracting.
      */
     private static boolean endsWithMultiplicand(List<MathNode> out) {
         if (out.isEmpty()) {
@@ -300,11 +303,107 @@ final class AtomSubstitution {
         // x=-3 produced the nonsensical `+ \cdot -3`. Colour being transparent to the LEADING
         // edge and opaque to the TRAILING class was my own asymmetry: I made the wrapper see-
         // through in one direction only.
-        Atom tail = trailingAtom(out.get(out.size() - 1));
-        return tail != null
-            && tail.mathClass() != MathClass.BIN && tail.mathClass() != MathClass.REL
+        MathNode last = out.get(out.size() - 1);
+        Atom tail = trailingAtom(last);
+        if (tail == null) {
+            return isPlain(last, false);
+        }
+        return tail.mathClass() != MathClass.BIN && tail.mathClass() != MathClass.REL
             && tail.mathClass() != MathClass.OPEN && tail.mathClass() != MathClass.PUNCT
             && tail.mathClass() != MathClass.OP;
+    }
+
+    /**
+     * Whether a node is built from plain parts only, so that it is surely a factor:
+     * {@code \sqrt{a+b}}, {@code \frac{1}{2}}, {@code \left(a\right)}, {@code a^2}. Everything
+     * else says no and stays without a dot, as it was: a derivative, an operator, a relation or
+     * a remark could be meant. There is no default arm: a new {@link MathNode} kind must be
+     * decided here to compile.
+     *
+     * @param inside whether a radical, a fraction or a parenthesis holds the node; only there
+     *     may a row have a plus, a minus or a dot between its parts
+     */
+    private static boolean isPlain(MathNode n, boolean inside) {
+        return switch (n) {
+            case Atom a -> isPlainLetter(a);
+            case MathList ml -> !ml.items().isEmpty() && !isSign(ml.items().get(ml.items().size() - 1))
+                && ml.items().stream().allMatch(i -> isPlain(i, inside) || inside && isSign(i));
+            case SupSub s -> isPlain(s.base(), inside)
+                && (s.sup() == null || isPlain(s.sup(), inside) && letters(s.sup()) < 2
+                    && !startsWithSignOrFence(s.sup()))
+                && (s.sub() == null || isPlain(s.sub(), inside));
+            case Radical r -> isPlain(r.radicand(), true) && (r.index() == null || isPlain(r.index(), true));
+            // Without a rule it is a stack of two lines, a value only in the brackets of \binom.
+            case Fraction f -> (f.hasRule() || inside)
+                && isPlain(f.numerator(), true) && isPlain(f.denominator(), true);
+            case Fenced fe -> fe.leftDelim() == '(' && fe.rightDelim() == ')' && isPlain(fe.body(), true);
+            case Colored c -> isPlain(c.body(), inside);
+            case Boxed b -> isLetterOrNumber(b.body());
+            case Phantom _, MathNode.Lap _, MathNode.Spacing _, MathNode.MiddleDelim _,
+                MathNode.SizedDelim _, MathNode.OperatorName _, MathNode.TextRun _ -> false;
+            // Kinds `replace` refuses, so no substituted tree holds them.
+            case MathNode.BigOperator _, MathNode.ClassOverride _, MathNode.Cancel _,
+                MathNode.Negated _, MathNode.Tagged _, MathNode.Accent _, MathNode.StyledMath _,
+                MathNode.StyleSwitch _, MathNode.Matrix _, MathNode.BorderMatrix _,
+                MathNode.Stack _, MathNode.XArrow _, MathNode.CdArrow _ -> false;
+        };
+    }
+
+    /**
+     * How many letters a node holds, coloured or not, and 0 when it holds anything else. Two or
+     * more are a word: {@code n^{th}} is no power. {@code e^{at}} looks the same.
+     */
+    private static int letters(MathNode n) {
+        if (n instanceof Colored c) {
+            return letters(c.body());
+        }
+        if (n instanceof MathList ml) {
+            int sum = 0;
+            for (MathNode item : ml.items()) {
+                int one = letters(item);
+                if (one == 0) {
+                    return 0;
+                }
+                sum += one;
+            }
+            return sum;
+        }
+        return n instanceof Atom a && Character.isLetter(a.codePoint()) ? 1 : 0;
+    }
+
+    /**
+     * {@code f^{-1}} can name an inverse and {@code f^{\left(n\right)}} a derivative, coloured
+     * or not. As the start of an exponent neither is surely a power.
+     */
+    private static boolean startsWithSignOrFence(MathNode n) {
+        if (n instanceof Colored c) {
+            return startsWithSignOrFence(c.body());
+        }
+        return n instanceof MathList ml ? !ml.items().isEmpty() && startsWithSignOrFence(ml.items().get(0))
+            : n instanceof Fenced || isSign(n);
+    }
+
+    /**
+     * A digit, or a Latin or Greek letter that is no usual prefix: not d, D, delta, Delta, and not
+     * Sigma or Pi, which stand for a sum and a product. Bold and script alphabets are not plain,
+     * and neither is a letter under {@code \rm}: {@code {\rm sin}^2} is a function.
+     */
+    private static boolean isPlainLetter(Atom a) {
+        int cp = a.codePoint();
+        return !(a.upright() && Character.isLetter(cp))
+            && (cp < 0x80 || cp >= 0x370 && cp < 0x400) && Character.isLetterOrDigit(cp)
+            && "dD\u03B4\u0394\u03A3\u03A0".indexOf(cp) < 0;
+    }
+
+    /** A plus, a minus or a binary dot. */
+    private static boolean isSign(MathNode n) {
+        return n instanceof Atom a && "+-\u2212\u22C5".indexOf(a.codePoint()) >= 0;
+    }
+
+    private static boolean isLetterOrNumber(MathNode n) {
+        return n instanceof Atom a ? isPlainLetter(a)
+            : n instanceof MathList ml && !ml.items().isEmpty()
+                && ml.items().stream().allMatch(i -> i instanceof Atom d && isDigit(d));
     }
 
     /**
