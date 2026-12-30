@@ -562,6 +562,34 @@ public final class Main {
     }
 
     /**
+     * Writes each control character of an error record as {@code \\uXXXX}, so that nothing an
+     * error message quotes from the input can end the record early.
+     *
+     * <p>An unknown-command message repeats the character after the backslash. When that was a
+     * NUL, the record held its own terminator and the consumer saw two records for one input,
+     * with every later record out of step. Line feed and tab stay: a message may use them, and
+     * neither is a delimiter of the output.
+     */
+    private static String withControlCharsEscaped(String record) {
+        StringBuilder escaped = null;
+        for (int i = 0; i < record.length(); i++) {
+            char c = record.charAt(i);
+            boolean unsafe = Character.isISOControl(c) && c != '\n' && c != '\t';
+            if (unsafe && escaped == null) {
+                escaped = new StringBuilder(record.length() + 16).append(record, 0, i);
+            }
+            if (escaped != null) {
+                if (unsafe) {
+                    escaped.append(String.format("\\u%04X", (int) c));
+                } else {
+                    escaped.append(c);
+                }
+            }
+        }
+        return escaped == null ? record : escaped.toString();
+    }
+
+    /**
      * Emits ONE batch record — body, NUL terminator, flush, and the stdout-delivery check —
      * and reports whether it was actually delivered.
      *
@@ -584,7 +612,7 @@ public final class Main {
      */
     private static boolean emitRecord(PrintStream out, PrintStream err, String record,
             int completedRecords) {
-        out.print(record);
+        out.print(record.startsWith("<svg") ? record : withControlCharsEscaped(record));
         out.write(0); // NUL record terminator (SVGs never contain NUL)
         out.flush(); // progressive: this record reaches the consumer before the next is processed
         if (out.checkError()) {

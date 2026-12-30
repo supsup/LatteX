@@ -135,3 +135,12 @@ below are kept verbatim as their branches wrote them.
   limit-taking name is priced 17 higher although its MathML did not change, so a formula with
   thousands of them is refused a little earlier (5,987 of `\limsup_{\_}` in a row fit, before
   6,308).
+
+
+### fixpoint/batch-error-control-chars
+
+- **A batch error record can no longer end itself early.** `--batch` separates its output records
+  with a NUL. An error message repeats the character after a backslash, so an input holding a
+  backslash and a NUL put a NUL inside the message: one input became two records and every later
+  record was out of step. Control characters in an error record are now written as `\uXXXX`
+  (line feed and tab stay as they are). Rendered SVG records do not change.
