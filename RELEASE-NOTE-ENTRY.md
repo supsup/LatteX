@@ -95,3 +95,17 @@ below are kept verbatim as their branches wrote them.
   accessible description and the MathML. It is now drawn above the base of an underbrace, or
   below the base of an overbrace, as TeX sets it, and both texts name it. A brace with no
   script, or with only its usual label, is unchanged.
+
+
+### confluence/negative-after-a-compound-operand
+
+- **`substitute` keeps the product before a negative value** (plan 9feedb16). With `x=-3`,
+  `\sqrt{2}x`, `\frac{1}{2}x`, `\left(a\right)x`, `\boxed{a}x` and `a^2x` were shown as
+  `\sqrt{2}-3` and so on: a subtraction, where the formula multiplies. They now show
+  `\sqrt{2} \cdot -3`, as `ax` already did, also when the variable or the factor before it is
+  coloured, and when a space narrower than `\quad` or an empty group stands between them
+  (`a\,x`, `a{}x`). After an operator, a relation, an opening delimiter, a comma, a word or a
+  function name (`\sin x`) the minus stays a sign and no dot is added. A slash now counts as
+  an operator there: `1/x` shows `1/-3`, where it showed `1/ \cdot -3`. Positive values and
+  `unfold` are unchanged. Limit: a plain bar is still read as the end of an operand, so `|x|`
+  shows a dot after its first bar; `\left|x\right|` and `\lvert x\rvert` do not.
