@@ -445,6 +445,9 @@ class SubstituteExpansionTest {
         assertAsOnMain("\\frac{\\mathrm{d}}{\\mathrm{d}t}x", "\\frac{\\mathrm{d}}{\\mathrm{d}t}-3");
         assertAsOnMain("\\frac{\\delta}{\\delta\\phi}x", "\\frac{\\delta}{\\delta\\phi}-3");
         assertAsOnMain("\\frac{D}{Dt}x", "\\frac{D}{Dt}-3");
+        assertAsOnMain("\\frac{\\mathrm{d}}{\\mathrm{d}x}x", "\\frac{\\mathrm{d}}{\\mathrm{d}-3}-3");
+        assertAsOnMain("\\frac{d}{d\\ln x}x", "\\frac{d}{d\\ln-3}-3");
+        assertAsOnMain("\\frac{d}{d\\,x}x", "\\frac{d}{d\\,-3}-3");
         assertAsOnMain("\\frac{d}{dx}x", "\\frac{d}{d \\cdot -3}-3");
         assertProduct("\\frac{dy}{dt}", -3);
         assertProduct("\\frac{d}{2}", -3);
@@ -469,9 +472,15 @@ class SubstituteExpansionTest {
         assertProduct("\\frac{d}{d,1}", -3);
         // Here x stands in the denominator too, and the pass puts its dot there.
         assertSubstituted("\\frac{d}{dx+1}x", "\\frac{d}{d \\cdot -3+1} \\cdot -3");
+        assertProduct("\\frac{d}{d(t)^2+1}", -3);
         // One product below: as before.
         assertAsOnMain("\\frac{d}{d(t+1)}x", "\\frac{d}{d(t+1)}-3");
         assertAsOnMain("\\frac{d}{d\\,t}x", "\\frac{d}{d\\,t}-3");
+        assertAsOnMain("\\frac{d}{d(t-a)^2}x", "\\frac{d}{d(t-a)^2}-3");
+        assertAsOnMain("\\frac{d}{d|t-a|}x", "\\frac{d}{d|t-a|}-3");
+        assertAsOnMain("\\frac{\\partial}{\\partial\\|v-w\\|}x", "\\frac{\\partial}{\\partial\\|v-w\\|}-3");
+        assertAsOnMain("\\frac{d}{d\\bigl(t+1\\bigr)}x", "\\frac{d}{d\\bigl(t+1\\bigr)}-3");
+        assertAsOnMain("\\frac{d}{d\\left(t+1\\right)}x", "\\frac{d}{d\\left(t+1\\right)}-3");
         assertAsOnMain("\\frac{d}{d|t|}x", "\\frac{d}{d|t|}-3");
         assertAsOnMain("\\frac{d}{dt_1}x", "\\frac{d}{dt_1}-3");
         assertAsOnMain("\\frac{d}{d\\sqrt{t}}x", "\\frac{d}{d\\sqrt{t}}-3");

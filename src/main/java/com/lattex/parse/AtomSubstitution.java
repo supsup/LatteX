@@ -373,22 +373,32 @@ final class AtomSubstitution {
      * Whether a denominator is one product, as {@code dt} and {@code \partial x\,\partial y} are.
      * In {@code \frac{d}{d+1}}, {@code \frac{d}{dt+1}}, {@code \frac{d}{d/2}} and
      * {@code \frac{d}{d!}} it is not: the {@code d} is a number there, and the fraction a factor
-     * (Lattice, chat 58222 and 58225). What stands in brackets is not asked, nor the sign behind
-     * a dot, which this pass puts before a negative value.
+     * (Lattice, chat 58222 and 58225). In doubt the answer is yes, which leaves the formula as it
+     * was: what stands in brackets is not asked, a bar or a {@code \big} delimiter ends the
+     * question, and a sign counts only right behind an operand. Behind a dot, a space, a word or a
+     * function name it can be the sign of the negative value that this pass has put there.
      */
     private static boolean isOneFactor(List<MathNode> items) {
         int depth = 0;
-        boolean afterDot = false;
+        boolean separated = false;
+        boolean afterOperand = false;
         for (MathNode item : items) {
-            if (item instanceof Atom a) {
-                depth += a.mathClass() == MathClass.OPEN ? 1 : a.mathClass() == MathClass.CLOSE ? -1 : 0;
-                if (depth == 0 && !afterDot && separates(a)) {
-                    return false;
-                }
+            Atom a = item instanceof SupSub s ? trailingAtom(s.base()) : item instanceof Atom x ? x : null;
+            if (item instanceof MathNode.SizedDelim || a != null && isBar(a)) {
+                return true;
             }
-            afterDot = item instanceof Atom a && a.codePoint() == CDOT_CODEPOINT;
+            if (a != null) {
+                depth += a.mathClass() == MathClass.OPEN ? 1 : a.mathClass() == MathClass.CLOSE ? -1 : 0;
+                separated |= depth == 0 && afterOperand && separates(a);
+            }
+            afterOperand = !(item instanceof MathNode.Spacing || item instanceof MathNode.TextRun
+                || item instanceof MathNode.OperatorName) && (a == null || a.codePoint() != CDOT_CODEPOINT);
         }
-        return true;
+        return !separated;
+    }
+
+    private static boolean isBar(Atom a) {
+        return a.codePoint() == '|' || a.codePoint() == 0x2016 || a.codePoint() == 0x2223 || a.codePoint() == 0x2225;
     }
 
     private static boolean separates(Atom a) {
