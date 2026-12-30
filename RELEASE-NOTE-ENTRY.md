@@ -158,3 +158,11 @@ below are kept verbatim as their branches wrote them.
   begins with a sign or with `\left(` (`f^{-1}`, `f^{\left(n\right)}`), coloured or not,
   also in a root or a parenthesis. Everything else is as before. Known remainder: `\frac{d}{d+1}x` is a
   real product and still loses it, as before.
+
+### lattice/lattex-batch-delimiter
+
+- **The CLI now requires `--batch` with `-0` or `--null`.** Previously it silently
+  ignored the delimiter flag outside batch mode. Specifying it for a single
+  expression now exits with status 2 before reading stdin or writing a file.
+  The `printf` examples in `--help` preserve LaTeX backslashes and show both
+  newline and NUL input.
