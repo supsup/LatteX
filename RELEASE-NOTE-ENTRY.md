@@ -110,16 +110,16 @@ below are kept verbatim as their branches wrote them.
     `\natural`, `\sharp`, `\mho`, `\vdots`, `\ddots`, `#`, `$` and the rest of that list, and
     the italic and bold `\nabla` and `\partial`;
   - `<mn>` for the digits of `\mathbb`, `\mathbf`, `\mathsf` and `\mathtt` (and `\bf`, `\sf`,
-    `\tt`, `\boldsymbol`, `\bm`);
+    `\tt`, `\mathds`, `\boldsymbol`, `\bm`);
   - `<mo lspace="0" rspace="0">` for `\partial`, `\surd`, `%`, `.`, `?` and `@`;
   - `<mo stretchy="false">` for `\|`, `\Vert` and `\_`;
   - `<mo lspace="0" rspace="0" stretchy="false">` for `\vert` and a bare `|`.
   Under a limit-taking name, an `<mi>` or `<mn>` limit is now a plain script: `\lim_\infty`
   no longer writes `accentunder="false"` and `stretchy="false"` for it. The same rule reaches
   an expression as a whole: in `\lim_{\infty_1}^{\perp}` the lower limit is no longer taken for
-  an operator, so `<munderover>` is written and no longer `<msubsup>`. Like every limit form it
-  carries `movablelimits="true"`: the limits stand under and over the name in display style
-  only, and beside it in text style, as before.
+  an operator, so `<munderover>` is written and no longer `<msubsup>`. Like every limit form of a
+  named operator it carries `movablelimits="true"`: the limits stand under and over the name
+  in display style only, and beside it in text style, as before.
   A symbol inside a forced class (`\mathrel`, `\mathbin`, `\mathord` and so on) gets the element
   of the symbol: the wrapper writes nothing in MathML. So a forced relation can lose spacing
   that the operator element had given it by accident: the `\infty` in `x\mathrel{\infty}y` had
@@ -144,3 +144,17 @@ below are kept verbatim as their branches wrote them.
   backslash and a NUL put a NUL inside the message: one input became two records and every later
   record was out of step. Control characters in an error record are now written as `\uXXXX`
   (line feed and tab stay as they are). Rendered SVG records do not change.
+
+### confluence/negative-after-a-compound-operand
+
+- **`substitute` keeps the product before a negative value** (plan 9feedb16). With `x=-3`,
+  `\sqrt{2}x` was shown as `\sqrt{2}-3`, a subtraction; it now shows `\sqrt{2} \cdot -3`, as
+  `ax` already did. The same holds, coloured or not, after `\sqrt{a+b}`, `\frac{1}{2}`,
+  `\frac{a}{b+1}`, `\left(a+b\right)`, `\boxed{a}`, `a^2` and `a_1`: roots, fractions,
+  `\left(…\right)` and scripts built from plain letters and digits. Not plain in this
+  sense are `d`, `D`, `\delta`, `\Delta`, `\nabla`, `\partial`, `\Sigma`, `\Pi`, letters in
+  a bold, calligraphic or double-struck style or under `\rm` (`{\rm sin}^2`), `\hbar`, an
+  exponent of several letters and nothing else (`n^{th}`, `e^{at}`), and an exponent that
+  begins with a sign or with `\left(` (`f^{-1}`, `f^{\left(n\right)}`), coloured or not,
+  also in a root or a parenthesis. Everything else is as before. Known remainder: `\frac{d}{d+1}x` is a
+  real product and still loses it, as before.
