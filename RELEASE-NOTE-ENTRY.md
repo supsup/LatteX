@@ -95,3 +95,11 @@ below are kept verbatim as their branches wrote them.
   accessible description and the MathML. It is now drawn above the base of an underbrace, or
   below the base of an overbrace, as TeX sets it, and both texts name it. A brace with no
   script, or with only its usual label, is unchanged.
+
+### fixpoint/batch-error-control-chars
+
+- **A batch error record can no longer end itself early.** `--batch` separates its output records
+  with a NUL. An error message repeats the character after a backslash, so an input holding a
+  backslash and a NUL put a NUL inside the message: one input became two records and every later
+  record was out of step. Control characters in an error record are now written as `\uXXXX`
+  (line feed and tab stay as they are). Rendered SVG records do not change.
