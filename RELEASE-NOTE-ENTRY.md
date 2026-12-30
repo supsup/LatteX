@@ -104,5 +104,7 @@ below are kept verbatim as their branches wrote them.
   were shown as `\sqrt{2}-3` and so on, a subtraction; they now show `\sqrt{2} \cdot -3`, as
   `ax` already did. A letter with an exponent or a subscript counts as a factor, also in
   `d^2x` and `f^{-1}x`. After `+`, `=`, a function name or `\frac{d}{dt}` no dot is added;
-  `1/x` keeps the dot it had, and positive values and `unfold` are unchanged. The product is still lost when a space stands
-  before the variable (`a\,x`, `|a|\,x`) and after a `\big` delimiter (`\bigl(a\bigr)x`).
+  `1/x` keeps the dot it had, and positive values and `unfold` are unchanged. The product is
+  still lost when a space stands before the variable (`a\,x`, `|a|\,x`), after a `\big`
+  delimiter (`\bigl(a\bigr)x`), after a bar or `]` with a script (`|a|^2x`), and after
+  upright text (`\mathrm{e}x`).
