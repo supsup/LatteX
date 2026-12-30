@@ -142,9 +142,11 @@ below are kept verbatim as their branches wrote them.
 - **`substitute` keeps the product before a negative value** (plan 9feedb16). With `x=-3`,
   `\sqrt{2}x`, `\frac{1}{2}x`, `\left(a\right)x`, `\boxed{a}x` and `a^2x`, coloured or not,
   were shown as `\sqrt{2}-3` and so on, a subtraction; they now show `\sqrt{2} \cdot -3`, as
-  `ax` already did. A letter with an exponent or a subscript counts as a factor, also in
-  `d^2x` and `f^{-1}x`. After `+`, `=`, a function name or `\frac{d}{dt}` no dot is added;
-  `1/x` keeps the dot it had, and positive values and `unfold` are unchanged. The product is
-  still lost when a space stands before the variable (`a\,x`, `|a|\,x`), after a `\big`
-  delimiter (`\bigl(a\bigr)x`), after a bar or `]` with a script (`|a|^2x`), and after
-  upright text (`\mathrm{e}x`).
+  `ax` already did. A letter with an exponent or a subscript counts as a factor, as in
+  `f^{-1}x`. After `+`, `=`, a function name or `\frac{d}{dt}` no dot is added; `1/x` keeps
+  the dot it had, and positive values and `unfold` are unchanged. Where a derivative, another
+  operator or a relation may be meant, no dot is added either, so the product is still lost
+  after `d^2`, `\Delta^2`, `\frac{\partial f}{\partial t}`, `\frac{1}{\Delta t}` and
+  `\boxed{a+b}`. It is also lost when a space stands before the variable (`a\,x`, `|a|\,x`),
+  after a `\big` delimiter (`\bigl(a\bigr)x`), after a bar or `]` with a script (`|a|^2x`),
+  and after upright text (`\mathrm{e}x`).

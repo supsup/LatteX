@@ -470,8 +470,6 @@ class SubstituteExpansionTest {
         assertProduct("\\frac{\\delta}{\\delta-1}", -3);
         assertProduct("\\frac{d}{d/2}", -3);
         assertProduct("\\frac{d}{d!}", -3);
-        assertProduct("\\frac{d}{d=1}", -3);
-        assertProduct("\\frac{d}{d,1}", -3);
         // Here x stands in the denominator too, and the pass puts its dot there.
         assertSubstituted("\\frac{d}{dx+1}x", "\\frac{d}{d \\cdot -3+1} \\cdot -3");
         assertProduct("\\frac{d}{d(t)^2+1}", -3);
@@ -488,6 +486,127 @@ class SubstituteExpansionTest {
         assertAsOnMain("\\frac{d}{d\\sqrt{t}}x", "\\frac{d}{d\\sqrt{t}}-3");
         assertAsOnMain("\\frac{\\partial^2}{\\partial t^2}x", "\\frac{\\partial^2}{\\partial t^2}-3");
         assertAsOnMain("\\frac{\\partial^2}{\\partial a\\,\\partial b}x", "\\frac{\\partial^2}{\\partial a\\,\\partial b}-3");
+    }
+
+    /** Colour, a box, a group, a script or upright text can hide a derivative: no dot in doubt. */
+    @Test
+    void aDerivativeInAnyDressStaysAsOnMain() {
+        for (String left : new String[] {
+            // colour inside a derivative
+            "\\frac{d}{\\textcolor{red}{dt}}",
+            "\\frac{\\textcolor{red}{d}}{\\textcolor{red}{d}t}",
+            "\\frac{\\textcolor{red}{d}}{dt}",
+            "\\textcolor{red}{\\frac{d}{\\textcolor{blue}{dt}}}",
+            // coloured brackets around the plus
+            "\\frac{d}{d\\textcolor{red}{(}t+1\\textcolor{red}{)}}",
+            // one text run each, or upright on one side only
+            "\\frac{\\mathrm{d}}{\\mathrm{dt}}",
+            "\\frac{d}{\\mathrm{d}t}",
+            "\\frac{\\mathrm{d}}{dt}",
+            "\\frac{\\mathrm{d}^2}{\\mathrm{dt}^2}",
+            // boxes, groups and brackets
+            "\\frac{d}{\\boxed{dt}}",
+            "\\frac{\\boxed{d}}{dt}",
+            "\\frac{d^2}{(dt)^2}",
+            "\\frac{d^2}{\\left(dt\\right)^2}",
+            // something before the d
+            "\\frac{-d}{dt}",
+            "\\frac{\\,d}{dt}",
+            "\\frac{i\\partial}{\\partial t}",
+            "\\frac{d}{2dt}",
+            "\\frac{d}{dt+ds}",
+            // an operator inside a fence, a box, a root or a power
+            "\\left(\\frac{d}{dt}\\right)",
+            "\\left(\\frac{d}{dt}\\right)^2",
+            "\\left(\\frac{d}{dt}+1\\right)",
+            "\\left(\\nabla\\right)",
+            "\\left(\\partial_t+1\\right)",
+            "\\left(\\sin\\right)",
+            "\\boxed{\\frac{d}{dt}}",
+            "\\boxed{\\nabla}",
+            "\\boxed{\\Delta}",
+            "\\sqrt{\\Delta}",
+            "(\\partial_t+1)^2",
+            "(\\frac{d}{dt})^2",
+        }) {
+            assertNoDot(left);
+        }
+    }
+
+    /** A relation, an operator, a mark or a remark inside a frame: no dot in doubt. */
+    @Test
+    void aBoxOrFenceThatMayHoldAStatementStaysAsOnMain() {
+        for (String left : new String[] {
+            // a relation anywhere inside the box
+            "\\boxed{a=1}",
+            "\\boxed{\\textcolor{red}{a=1}}",
+            "\\boxed{\\left(a=1\\right)}",
+            "\\boxed{a\\in b}",
+            // ORD atoms that are no operand
+            "1\\boxed{/}",
+            "\\boxed{|}",
+            "\\boxed{\\backslash}",
+            "\\boxed{:}",
+            "\\boxed{\\forall}",
+            "\\boxed{\\exists}",
+            "\\boxed{\\partial}",
+            "\\boxed{\\textcolor{red}{/}}",
+            "\\boxed{a/}",
+            // fences
+            "\\left(a=1\\right)",
+            "\\left(+\\right)",
+            "\\left(\\right)",
+            "\\left(a,\\right)",
+            "\\left(\\text{if }a\\right)",
+            "\\left.a\\right)",
+            // scripted rows and words
+            "{a=1}^2",
+            "(a=1)^2",
+            "n^{\\text{th}}",
+        }) {
+            assertNoDot(left);
+        }
+    }
+
+    /** A differential, a Laplacian or a real part with a script can apply to what follows. */
+    @Test
+    void aPrefixLetterWithAScriptStaysAsOnMain() {
+        for (String left : new String[] {
+            "d^2",
+            "D_t",
+            "D^2",
+            "\\delta^2",
+            "\\Delta^2",
+            "\\Re_1",
+            "\\Im_1",
+        }) {
+            assertNoDot(left);
+        }
+    }
+
+    /** The narrower answers still say yes to these. */
+    @Test
+    void whatIsSurelyAFactorKeepsItsDot() {
+        for (String left : new String[] {
+            "\\sqrt{2}",
+            "\\frac{1}{2}",
+            "\\left(a\\right)",
+            "\\boxed{a}",
+            "\\boxed{ab}",
+            "\\boxed{\\textcolor{red}{a}}",
+            "\\boxed{\\frac{1}{2}}",
+            "a^2",
+            "f^{-1}",
+            "a_{i=1}",
+            "A^{\\mathrm{T}}",
+            "\\frac{d}{d+1}",
+            "\\frac{d}{dt+1}",
+            "\\frac{dy}{dt}",
+            "\\binom{n}{k}",
+            "(a+b)^2",
+        }) {
+            assertDot(left);
+        }
     }
 
     /**
@@ -668,6 +787,18 @@ class SubstituteExpansionTest {
     /** {@code left} before x is a factor: substituting puts the dot between them. */
     private static void assertProduct(String left, int target) {
         assertEquals(parse(left + " \\cdot " + target), sub(left + " x", target, 'x'), left + " x");
+    }
+
+    /** As on main: no dot for -3; and 3 is put in without one, as ever. */
+    private static void assertNoDot(String left) {
+        assertEquals(parse(left + " -3>0"), sub(left + " x>0", -3, 'x'), left);
+        assertEquals(parse(left + " 3>0"), sub(left + " x>0", 3, 'x'), left);
+    }
+
+    /** A factor: a dot for -3; and 3 is put in without one, as ever. */
+    private static void assertDot(String left) {
+        assertProduct(left, -3);
+        assertEquals(parse(left + " 3"), sub(left + " x", 3, 'x'), left);
     }
 
     private static void assertSubstituted(String latex, String expected) {
