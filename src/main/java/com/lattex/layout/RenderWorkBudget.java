@@ -135,14 +135,10 @@ public final class RenderWorkBudget {
                     case '"' -> 6;
                     default -> Character.charCount(cp);
                 };
-                int tags = switch (atom.mathClass()) {
-                    case ORD -> Character.isLetter(cp)
-                        && ((cp >= 0x0391 && cp <= 0x03A9) || (atom.upright() && cp < 0x80))
-                        ? 30 : 9;
-                    case OPEN, CLOSE -> 22;
-                    default -> 9;
-                };
-                yield tags + escaped;
+                // The tags are the serializer's own: both read MathMLToken (slice A3), so an
+                // attribute the token carries (22, 17 or 39 characters for the ordinary
+                // symbols of the accepted table) is priced on its leaf.
+                yield MathMLToken.of(atom).tagLength() + escaped;
             }
             case MathNode.MathList _ -> 13; // <mrow></mrow>
             // escaped <mtext>, plus the mathvariant attribute a non-roman run carries (audit
@@ -173,12 +169,15 @@ public final class RenderWorkBudget {
             // (2 x 17): 132 characters, all written by this arm at this node's depth,
             // inside this allowance. The <mo></mo> and escaped text of the name and of
             // each script stay priced on their leaves. The fallback form is
-            // msub/msup/msubsup.
+            // msub/msup/msubsup. A lone script whose token carries stretchy="false" itself
+            // (slice A3: the bars and the low line) is priced for it on its leaf, and this
+            // allowance is not lowered for it: such a formula is refused a little earlier than
+            // its markup needs, never later.
             // The Accent and Stack arms write a base that may be a limit form inside
             // <mrow>..<mi/></mrow> (LatteX.mayMoveLimits, slice A2 F1): 18 characters, written
             // by the arm at this node's depth. An accent then writes at most 64 (36 of munder
-            // tags, 10 of <mo> and its one-unit glyph, 18) and a labelled brace at most 68
-            // (50 + 18), inside this allowance.
+            // tags, 10 of <mo> and its one-unit glyph, 18) and a brace with a script on
+            // each side at most 83 (65 + 18), inside this allowance.
             default -> 256;
         };
     }

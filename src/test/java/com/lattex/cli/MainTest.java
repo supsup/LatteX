@@ -14,6 +14,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -67,6 +68,15 @@ final class MainTest {
         Result r = invoke("--help");
         assertEquals(0, r.code());
         assertTrue(r.out().contains("USAGE"), "help should show usage");
+        // Match the whole command. An extra switch or a decoded backslash can change the input.
+        List<String> examples = r.out().lines().map(String::stripLeading)
+            .filter(line -> line.startsWith("printf ")).toList();
+        assertEquals(List.of(
+            "printf '%s\\n' '\\sqrt{2}' | lattex",
+            "printf '%s\\n' 'x^2' '\\frac{a}{b}' | lattex --batch",
+            "printf '%s\\0' 'x^2' '\\frac{a}{b}' | lattex --batch -0"
+        ), examples);
+        assertTrue(r.out().contains("Requires --batch."));
     }
 
     @Test
@@ -352,10 +362,106 @@ final class MainTest {
     }
 
     @Test
+    void batchErrorRecordNeverHoldsItsOwnTerminator() {
+        Result r = invokeStdin("x^2\n\\\0\ny^2\n", "--batch");
+        assertEquals(1, r.code(), () -> "stderr: " + r.err());
+        String[] recs = records(r.out());
+        assertEquals(3, recs.length, "a NUL quoted by the message must not end the record");
+        assertEquals(com.lattex.api.LatteX.render("x^2"), recs[0], "the record before is untouched");
+        assertTrue(recs[1].startsWith("lattex: error:"), recs[1]);
+        assertTrue(recs[1].contains("\\u0000"), "the NUL is named, not dropped: " + recs[1]);
+        assertEquals(com.lattex.api.LatteX.render("y^2"), recs[2], "the record after stays in step");
+    }
+
+    @Test
+    void batchKeepsOneCleanRecordForEveryC0CharacterAfterABackslash() {
+        int errorsSeen = 0;
+        for (char c = 0; c < 0x20; c++) {
+            if (c == '\n') {
+                continue; // the input delimiter of this mode
+            }
+            String name = String.format("U+%04X", (int) c);
+            Result r = invokeStdin("x^2\n\\" + c + "q\ny^2\n", "--batch");
+            String[] recs = records(r.out());
+            assertEquals(3, recs.length, name + ": one record per input");
+            assertTrue(recs[0].startsWith("<svg") && recs[2].startsWith("<svg"), name + ": siblings in step");
+            assertTrue(!recs[1].isEmpty(), name + ": the record is not empty");
+            if (recs[1].startsWith("<svg")) {
+                continue; // a character LatteX accepts there
+            }
+            errorsSeen++;
+            assertTrue(recs[1].chars().noneMatch(x -> x < 0x20 && x != '\n' && x != '\t'),
+                name + ": no raw control character in the error record");
+        }
+        assertTrue(errorsSeen > 0, "at least one of them must reach the error path, or this proves nothing");
+    }
+
+    @Test
     void batchNullDelimiterSplitsOnNul() {
         Result r = invokeStdin("x^2\0\\frac{a}{b}", "--batch", "--null");
         assertEquals(0, r.code(), () -> "stderr: " + r.err());
         assertEquals(2, records(r.out()).length, "NUL-separated inputs -> two records");
+    }
+
+    @Test
+    void nullDelimiterRequiresBatchBeforeReadingStdin() {
+        InputStream unread = new InputStream() {
+            @Override public int read() { throw new AssertionError("unexpected read"); }
+            @Override public void close() { throw new AssertionError("unexpected close"); }
+        };
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        int code = Main.run(new String[] {"--null"}, unread,
+            new PrintStream(out, true, StandardCharsets.UTF_8),
+            new PrintStream(err, true, StandardCharsets.UTF_8));
+        assertEquals(2, code);
+        assertEquals(0, out.size());
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("--null requires --batch"));
+    }
+
+    @Test
+    void shortNullDelimiterCannotOverwriteSingleOutput(@TempDir Path dir) throws IOException {
+        Path target = Files.writeString(dir.resolve("previous.svg"), "keep me");
+        Result r = invoke("x^2", "-o", target.toString(), "-0");
+        assertEquals("keep me", Files.readString(target));
+        assertEquals(2, r.code());
+        assertTrue(r.out().isEmpty());
+        assertTrue(r.err().contains("--null requires --batch"));
+    }
+
+    @Test
+    void delimiterCanPrecedeBatchAndOptionTerminatorKeepsNegativeZeroLiteral() {
+        String multiline = "x^2\n+ y^2";
+        String input = multiline + "\0\\frac{a}{b}\0";
+        Result batch = invokeStdin(input, "-0", "--batch");
+        assertEquals(0, batch.code(), batch.err());
+        assertEquals(invokeStdin(input, "--batch", "--null"), batch);
+        assertEquals(com.lattex.api.LatteX.render(multiline) + "\0"
+            + com.lattex.api.LatteX.render("\\frac{a}{b}") + "\0", batch.out());
+        assertEquals(com.lattex.api.LatteX.render("-0") + System.lineSeparator(), invoke("--", "-0").out());
+    }
+
+    @Test
+    void checkingForAnOrphanDelimiterPreservesHelpVersionAndUsageErrors() {
+        assertEquals(invoke("--help"), invoke("--null", "--help"));
+        assertEquals(invoke("--version"), invoke("-0", "--version"));
+        assertEquals(invoke("--bogus"), invoke("-0", "--bogus"));
+        assertEquals(invoke("-o"), invoke("--null", "-o"));
+    }
+
+    @Test
+    void nulBatchTerminatesEachRecordAndRecoversAfterAnError() {
+        String input = "x^2\0\\frac{a}\0y^2\0";
+        Result result = invokeStdin(input, "-0", "--batch");
+        assertEquals(1, result.code());
+        assertEquals(result, invokeStdin(input, "--batch", "--null"));
+        assertEquals(invokeStdin(input.replace('\0', '\n'), "--batch"), result);
+        String[] records = result.out().split("\0", -1);
+        assertEquals(4, records.length);
+        assertEquals(com.lattex.api.LatteX.render("x^2"), records[0]);
+        assertTrue(records[1].startsWith("lattex: error:"), records[1]);
+        assertEquals(com.lattex.api.LatteX.render("y^2"), records[2]);
+        assertEquals("", records[3], "the last record must end with NUL");
     }
 
     @Test

@@ -86,3 +86,83 @@ below are kept verbatim as their branches wrote them.
   nothing, and an `\lx` wrapper with a non-display math style is charged the same 54. The
   limit forms fit inside the allowance a scripted node already had. SVG output and the SVG
   budget are unchanged.
+
+
+### confluence/lattex-prime-followups
+
+- **A brace keeps the script on its far side** (plan 50ca222a, item 3). `\underbrace{x}^{a}` and
+  `\overbrace{x}_{b}` were accepted, and the script was then missing from the drawing, the
+  accessible description and the MathML. It is now drawn above the base of an underbrace, or
+  below the base of an overbrace, as TeX sets it, and both texts name it. A brace with no
+  script, or with only its usual label, is unchanged.
+
+
+### confluence/lattex-mathml-a3
+
+- **MathML: ordinary symbols get the right token element** (audit cb3b4518 F9(b), slice A3).
+  An ordinary symbol that is not a letter or an ASCII digit was always written `<mo>`, so a
+  MathML renderer spaced and stretched it as an operator: `\infty` and `\emptyset` got 5/18 em
+  on each side, a decimal point and `\%` got operator spacing, the bars of `|x|` typed bare
+  could stretch, and a `\_` under a sum stretched to the width of the other limit. For a fixed,
+  reviewed list of 82 characters the MathML is now:
+  - `<mi>` for 33 symbols the MathML Core operator dictionary does not know: `\infty`,
+    `\emptyset`, `\wp`, `\top`, `\bot`, `\triangle`, `\square`, the card suits, `\flat`,
+    `\natural`, `\sharp`, `\mho`, `\vdots`, `\ddots`, `#`, `$` and the rest of that list, and
+    the italic and bold `\nabla` and `\partial`;
+  - `<mn>` for the digits of `\mathbb`, `\mathbf`, `\mathsf` and `\mathtt` (and `\bf`, `\sf`,
+    `\tt`, `\mathds`, `\boldsymbol`, `\bm`);
+  - `<mo lspace="0" rspace="0">` for `\partial`, `\surd`, `%`, `.`, `?` and `@`;
+  - `<mo stretchy="false">` for `\|`, `\Vert` and `\_`;
+  - `<mo lspace="0" rspace="0" stretchy="false">` for `\vert` and a bare `|`.
+  Under a limit-taking name, an `<mi>` or `<mn>` limit is now a plain script: `\lim_\infty`
+  no longer writes `accentunder="false"` and `stretchy="false"` for it. The same rule reaches
+  an expression as a whole: in `\lim_{\infty_1}^{\perp}` the lower limit is no longer taken for
+  an operator, so `<munderover>` is written and no longer `<msubsup>`. Like every limit form of a
+  named operator it carries `movablelimits="true"`: the limits stand under and over the name
+  in display style only, and beside it in text style, as before.
+  A symbol inside a forced class (`\mathrel`, `\mathbin`, `\mathord` and so on) gets the element
+  of the symbol: the wrapper writes nothing in MathML. So a forced relation can lose spacing
+  that the operator element had given it by accident: the `\infty` in `x\mathrel{\infty}y` had
+  5/18 em on each side and has none now, and `\partial` had 3/18 em on its left.
+  These atoms keep the element they had: letters, ASCII digits, every relation, binary
+  operator, fence and large operator (`\perp`, `\lvert`, `\left|`, `\mid`), the colon, seventeen
+  symbols the dictionary already gives zero spacing (`\forall`, `\exists`, `\nabla`, `\neg`,
+  `\angle`, `\prime`, `!`, `/` and others), and every character outside the list, pasted digits
+  of other scripts included. SVG output and the accessible description are unchanged.
+- The MathML output work budget prices the new attributes exactly, on the symbol that
+  carries them (17, 22 or 39 characters), so a formula made of such symbols is not
+  under-counted. One effect near the limit: a double bar or a low line as the only limit of a
+  limit-taking name is priced 17 higher although its MathML did not change, so a formula with
+  thousands of them is refused a little earlier (5,987 of `\limsup_{\_}` in a row fit, before
+  6,308).
+
+
+### fixpoint/batch-error-control-chars
+
+- **A batch error record can no longer end itself early.** `--batch` separates its output records
+  with a NUL. An error message repeats the character after a backslash, so an input holding a
+  backslash and a NUL put a NUL inside the message: one input became two records and every later
+  record was out of step. Control characters in an error record are now written as `\uXXXX`
+  (line feed and tab stay as they are). Rendered SVG records do not change.
+
+### confluence/negative-after-a-compound-operand
+
+- **`substitute` keeps the product before a negative value** (plan 9feedb16). With `x=-3`,
+  `\sqrt{2}x` was shown as `\sqrt{2}-3`, a subtraction; it now shows `\sqrt{2} \cdot -3`, as
+  `ax` already did. The same holds, coloured or not, after `\sqrt{a+b}`, `\frac{1}{2}`,
+  `\frac{a}{b+1}`, `\left(a+b\right)`, `\boxed{a}`, `a^2` and `a_1`: roots, fractions,
+  `\left(…\right)` and scripts built from plain letters and digits. Not plain in this
+  sense are `d`, `D`, `\delta`, `\Delta`, `\nabla`, `\partial`, `\Sigma`, `\Pi`, letters in
+  a bold, calligraphic or double-struck style or under `\rm` (`{\rm sin}^2`), `\hbar`, an
+  exponent of several letters and nothing else (`n^{th}`, `e^{at}`), and an exponent that
+  begins with a sign or with `\left(` (`f^{-1}`, `f^{\left(n\right)}`), coloured or not,
+  also in a root or a parenthesis. Everything else is as before. Known remainder: `\frac{d}{d+1}x` is a
+  real product and still loses it, as before.
+
+### lattice/lattex-batch-delimiter
+
+- **The CLI now requires `--batch` with `-0` or `--null`.** Previously it silently
+  ignored the delimiter flag outside batch mode. Specifying it for a single
+  expression now exits with status 2 before reading stdin or writing a file.
+  The `printf` examples in `--help` preserve LaTeX backslashes and show both
+  newline and NUL input.
