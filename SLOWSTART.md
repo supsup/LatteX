@@ -428,7 +428,7 @@ collapses toward just the render itself.
 
 ```bash
 # one LaTeX expression per line → one NUL-delimited SVG per line, in order
-printf 'x^2\n\\frac{a}{b}\n\\sum_{i=1}^{n} i\n' | lattex --batch > out.nul
+printf '%s\n' 'x^2' '\frac{a}{b}' '\sum_{i=1}^{n} i' | lattex --batch > out.nul
 ```
 
 Split the output on NUL to line records back up 1:1 with your inputs:

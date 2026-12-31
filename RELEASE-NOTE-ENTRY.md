@@ -166,3 +166,9 @@ below are kept verbatim as their branches wrote them.
   expression now exits with status 2 before reading stdin or writing a file.
   The `printf` examples in `--help` preserve LaTeX backslashes and show both
   newline and NUL input.
+
+### marlow/lattex-literal-stdin
+
+- The stdin synopsis, guides and `lattex-shot` example now pass LaTeX to a
+  fixed `printf` format. This preserves the backslash in `\frac` on shells
+  where `echo` would turn `\f` into a form feed.

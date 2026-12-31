@@ -8,7 +8,7 @@
 #
 # Usage:
 #   lattex-shot '\int_0^\infty e^{-x}dx = \sqrt{\pi}' -o eq.png
-#   echo '\frac{a}{b}' | lattex-shot - -o frac.png
+#   printf '%s\n' '\frac{a}{b}' | lattex-shot - -o frac.png
 #
 # Flags:
 #   -o FILE        output PNG path            (default: lattex.png)

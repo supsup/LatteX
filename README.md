@@ -444,7 +444,7 @@ Chrome screenshot harness (to turn the rendered page into pixels).
 ./gradlew jar                                          # 1. build the lattex jar
 
 bin/lattex-shot '\int_0^\infty e^{-x}dx = 1' -o eq.png # 2a. LaTeX as an argument
-echo '\frac{a}{b}' | bin/lattex-shot - -o frac.png     # 2b. or piped via stdin (the '-')
+printf '%s\n' '\frac{a}{b}' | bin/lattex-shot - -o frac.png # 2b. or piped via stdin (the '-')
 bin/lattex-shot 'E = mc^2' --scale 4 --bg transparent -o hero.png   # 2c. bigger + transparent
 ```
 

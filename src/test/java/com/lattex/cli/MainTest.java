@@ -72,6 +72,7 @@ final class MainTest {
         List<String> examples = r.out().lines().map(String::stripLeading)
             .filter(line -> line.startsWith("printf ")).toList();
         assertEquals(List.of(
+            "printf '%s\\n' 'EXPRESSION' | lattex [OPTIONS]",
             "printf '%s\\n' '\\sqrt{2}' | lattex",
             "printf '%s\\n' 'x^2' '\\frac{a}{b}' | lattex --batch",
             "printf '%s\\0' 'x^2' '\\frac{a}{b}' | lattex --batch -0"
